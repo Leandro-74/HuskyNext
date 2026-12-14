@@ -145,11 +145,15 @@ HuskyNext-Rust/
 │   ├── 99-huskynext.rules
 │   └── huskynext.desktop
 ├── .github/workflows/ci.yml
+├── docs/
+│   ├── ARCHITECTURE.md  # code map
+│   ├── INDEX.md         # documentation map
+│   ├── PROTOCOL.md      # HID protocol reference
+│   └── STATUS.md        # verification state
 ├── Cargo.toml
 ├── Cargo.lock
 ├── CHANGELOG.md
 ├── LICENSE
-├── PROTOCOL.md
 ├── README.md
 └── README.pt-BR.md
 ```
@@ -184,7 +188,7 @@ Empty fields are omitted when saving. A configuration without a device and witho
 
 ### Protocol
 
-The complete description is in [PROTOCOL.md](PROTOCOL.md). In short:
+The complete description is in [PROTOCOL.md](docs/PROTOCOL.md). In short:
 
 | Item | Value |
 | --- | --- |

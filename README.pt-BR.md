@@ -145,11 +145,15 @@ HuskyNext-Rust/
 │   ├── 99-huskynext.rules
 │   └── huskynext.desktop
 ├── .github/workflows/ci.yml
+├── docs/
+│   ├── ARCHITECTURE.md  # mapa do código
+│   ├── INDEX.md         # mapa da documentação
+│   ├── PROTOCOL.md      # referência do protocolo HID
+│   └── STATUS.md        # estado de verificação
 ├── Cargo.toml
 ├── Cargo.lock
 ├── CHANGELOG.md
 ├── LICENSE
-├── PROTOCOL.md
 ├── README.md
 └── README.pt-BR.md
 ```
@@ -184,7 +188,7 @@ Campos vazios são omitidos ao gravar. Uma configuração sem dispositivo e sem 
 
 ### Protocolo
 
-A descrição completa está em [PROTOCOL.md](PROTOCOL.md). Em resumo:
+A descrição completa está em [PROTOCOL.md](docs/PROTOCOL.md). Em resumo:
 
 | Item | Valor |
 | --- | --- |

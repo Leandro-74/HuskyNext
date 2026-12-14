@@ -1,6 +1,6 @@
 # Architecture
 
-HuskyNext is a Rust desktop application that controls the Husky Sled keyboard lighting over USB HID. The full protocol is described in [PROTOCOL.md](../PROTOCOL.md); this file is only the code map.
+HuskyNext is a Rust desktop application that controls the Husky Sled keyboard lighting over USB HID. The full protocol is described in [PROTOCOL.md](PROTOCOL.md); this file is only the code map.
 
 ## Entry points
 
