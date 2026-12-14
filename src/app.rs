@@ -1439,13 +1439,18 @@ fn window_settings() -> window::Settings {
         ..window::Settings::default()
     };
 
-    #[cfg(target_os = "linux")]
-    {
-        settings.platform_specific.application_id = "huskynext".to_string();
-    }
+    apply_linux_application_id(&mut settings);
 
     settings
 }
+
+#[cfg(target_os = "linux")]
+fn apply_linux_application_id(settings: &mut window::Settings) {
+    settings.platform_specific.application_id = "huskynext".to_string();
+}
+
+#[cfg(not(target_os = "linux"))]
+fn apply_linux_application_id(_settings: &mut window::Settings) {}
 
 #[derive(Debug, Clone, Copy)]
 struct ColorPicker {

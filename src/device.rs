@@ -356,39 +356,41 @@ fn clean_string(value: Option<&str>) -> Option<String> {
 
 fn sysfs_descriptors() -> BTreeMap<String, Vec<u8>> {
     let mut descriptors = BTreeMap::new();
-
-    #[cfg(target_os = "linux")]
-    {
-        let root = PathBuf::from("/sys/class/hidraw");
-        let Ok(entries) = std::fs::read_dir(root) else {
-            return descriptors;
-        };
-
-        for entry in entries.flatten() {
-            let hidraw_name = entry.file_name().to_string_lossy().into_owned();
-            if !hidraw_name.starts_with("hidraw") {
-                continue;
-            }
-
-            let Ok(descriptor) = std::fs::read(entry.path().join("device/report_descriptor"))
-            else {
-                continue;
-            };
-
-            descriptors.insert(format!("/dev/{hidraw_name}"), descriptor.clone());
-
-            if let Ok(device_path) = std::fs::canonicalize(entry.path().join("device"))
-                && let Some(interface) = device_path.parent().and_then(|parent| parent.file_name())
-            {
-                descriptors
-                    .entry(interface.to_string_lossy().into_owned())
-                    .or_insert(descriptor);
-            }
-        }
-    }
-
+    collect_sysfs_descriptors(&mut descriptors);
     descriptors
 }
+
+#[cfg(target_os = "linux")]
+fn collect_sysfs_descriptors(descriptors: &mut BTreeMap<String, Vec<u8>>) {
+    let root = PathBuf::from("/sys/class/hidraw");
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+
+    for entry in entries.flatten() {
+        let hidraw_name = entry.file_name().to_string_lossy().into_owned();
+        if !hidraw_name.starts_with("hidraw") {
+            continue;
+        }
+
+        let Ok(descriptor) = std::fs::read(entry.path().join("device/report_descriptor")) else {
+            continue;
+        };
+
+        descriptors.insert(format!("/dev/{hidraw_name}"), descriptor.clone());
+
+        if let Ok(device_path) = std::fs::canonicalize(entry.path().join("device"))
+            && let Some(interface) = device_path.parent().and_then(|parent| parent.file_name())
+        {
+            descriptors
+                .entry(interface.to_string_lossy().into_owned())
+                .or_insert(descriptor);
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn collect_sysfs_descriptors(_descriptors: &mut BTreeMap<String, Vec<u8>>) {}
 
 pub fn descriptor_has_vendor_usage_page(descriptor: &[u8]) -> bool {
     let mut index = 0;
