@@ -1,6 +1,7 @@
 // Copy to ~/.config/opencode/plugins/huskynext.ts, or to .opencode/plugins/
-// in a project. The huskynext binary must be on PATH; otherwise replace
-// "huskynext" below with its absolute path.
+// in a project. Prefer replacing "huskynext" below with the absolute path
+// to the binary: the OpenCode service is long-running and may have started
+// before huskynext was added to PATH.
 import { Plugin } from "@opencode/plugin"
 import { execFile } from "node:child_process"
 
