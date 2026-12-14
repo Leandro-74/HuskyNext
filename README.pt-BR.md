@@ -44,6 +44,7 @@ A interface é construída com iced. As configurações ficam em um pequeno arqu
 ## Requisitos
 
 - Linux com Wayland ou X11.
+- Windows, para compilar e testar a partir do código-fonte, com uma toolchain Rust e um linker funcional (MSVC com o Visual Studio Build Tools, ou a toolchain GNU).
 - Rust 1.88 ou superior.
 - Teclado Husky Sled (controladora Sonix `0C45:8501` neste projeto).
 - `pkg-config` ou `pkgconf`.
@@ -61,6 +62,17 @@ sudo install -Dm755 target/release/huskynext /usr/local/bin/huskynext
 ```
 
 Para executar sem instalar, use `./target/release/huskynext`.
+
+### Windows
+
+Compile e teste a partir do código-fonte no PowerShell:
+
+```powershell
+cargo build --release
+.\target\release\huskynext.exe --list
+```
+
+As etapas de regra udev, atalho e ícone abaixo são exclusivas do Linux. As verificações automatizadas rodam no Windows na CI; o controle de iluminação com hardware real no Windows não é coberto por testes automatizados.
 
 ### Regra udev
 
@@ -204,7 +216,7 @@ Cada relatório carrega o estado completo. O teclado não responde e não fornec
 
 ## Qualidade
 
-O workflow de integração contínua roda em cada push para a `main` e em pull requests. Ele usa Rust 1.88.0 e stable, instala o `libudev-dev` e executa:
+O workflow de integração contínua roda em cada push para a `main` e em pull requests. Ele roda em Ubuntu e Windows com Rust 1.88.0 e stable. O job do Linux instala o `libudev-dev`; ambos os jobs executam:
 
 ```bash
 cargo fmt --all --check
@@ -213,7 +225,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Rode as mesmas verificações localmente antes de enviar alterações. A suíte tem 62 testes: 55 na biblioteca e 7 no binário. Os testes cobrem a montagem do relatório, o parsing de cor, a sanitização e a gravação atômica da configuração, o parsing de report descriptors, a seleção de dispositivo com configurações antigas, a detecção de path obsoleto e a validação do relatório.
+Rode as mesmas verificações localmente antes de enviar alterações. No Linux, a suíte tem 62 testes: 55 na biblioteca e 7 no binário. Os testes cobrem a montagem do relatório, o parsing de cor, a sanitização e a gravação atômica da configuração, o parsing de report descriptors, a seleção de dispositivo com configurações antigas, a detecção de path obsoleto e a validação do relatório.
 
 ## Solução de problemas
 

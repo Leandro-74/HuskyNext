@@ -44,6 +44,7 @@ The interface is built with iced. Settings live in a small JSON file, and every 
 ## Requirements
 
 - Linux with Wayland or X11.
+- Windows, for building and testing from source, with a Rust toolchain and a working linker (MSVC with the Visual Studio Build Tools, or the GNU toolchain).
 - Rust 1.88 or newer.
 - Husky Sled keyboard (Sonix controller `0C45:8501` in this project).
 - `pkg-config` or `pkgconf`.
@@ -61,6 +62,17 @@ sudo install -Dm755 target/release/huskynext /usr/local/bin/huskynext
 ```
 
 To run without installing, use `./target/release/huskynext`.
+
+### Windows
+
+Build and test from source in PowerShell:
+
+```powershell
+cargo build --release
+.\target\release\huskynext.exe --list
+```
+
+The udev rule, desktop entry, and icon steps below are Linux-only. Automated checks run on Windows in CI; lighting control with real hardware on Windows is not covered by automated tests.
 
 ### udev rule
 
@@ -204,7 +216,7 @@ Every report carries the complete state. The keyboard does not answer and does n
 
 ## Quality
 
-The continuous integration workflow runs on every push to `main` and on pull requests. It uses Rust 1.88.0 and stable, installs `libudev-dev` and runs:
+The continuous integration workflow runs on every push to `main` and on pull requests. It runs on Ubuntu and Windows with Rust 1.88.0 and stable. The Linux job installs `libudev-dev`; both jobs run:
 
 ```bash
 cargo fmt --all --check
@@ -213,7 +225,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Run the same checks locally before sending changes. The test suite has 62 tests: 55 in the library and 7 in the binary. The tests cover report assembly, color parsing, configuration sanitization and atomic saving, report descriptor parsing, device selection with old configurations, stale path detection and report validation.
+Run the same checks locally before sending changes. On Linux, the test suite has 62 tests: 55 in the library and 7 in the binary. The tests cover report assembly, color parsing, configuration sanitization and atomic saving, report descriptor parsing, device selection with old configurations, stale path detection and report validation.
 
 ## Troubleshooting
 
