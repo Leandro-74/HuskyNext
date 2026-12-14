@@ -1,0 +1,34 @@
+# Architecture
+
+HuskyNext is a Rust desktop application that controls the Husky Sled keyboard lighting over USB HID. The full protocol is described in [PROTOCOL.md](../PROTOCOL.md); this file is only the code map.
+
+## Entry points
+
+- `src/main.rs` — command-line diagnostics (`--help`, `--version`, `--list`, `--test`, in that priority order) and GUI startup.
+- `src/app.rs` — iced application entry (`run()`), window settings, application state, and automatic apply.
+
+## Modules
+
+| Module | Responsibility |
+| --- | --- |
+| `src/lib.rs` | Library root re-exporting the modules below. |
+| `src/app.rs` | Iced interface, application state, device list, automatic send timer, and debounced configuration saving. |
+| `src/color.rs` | HSV/RGB conversion and HEX parsing/formatting. |
+| `src/config.rs` | Reading and writing `~/.huskynext/config.json`, legacy flat-format compatibility, sanitization on load, and atomic writes. |
+| `src/device.rs` | HID enumeration, candidate discovery and selection, stale-path rediscovery, report validation, and writes through `hidapi`. |
+| `src/protocol.rs` | Report layout, effects, brightness and speed levels, color encoding, and lighting-state sanitization. |
+| `src/main.rs` | Argument parsing, diagnostics output, and GUI launch. |
+
+## Invariants
+
+- Every HID output report carries the complete lighting state (effect, brightness, speed, and RGB) in 64 bytes; the keyboard never replies. See `docs/PROTOCOL.md`.
+- Invalid saved values are sanitized before any send: unknown effects become Static, brightness is clamped to 0–100%, and speed to levels 1–5.
+- When a device is saved, `--test` and normal sends only use that device; if it is missing, the send fails instead of targeting another device.
+- The configuration is written atomically and only saved after a successful send.
+- Permission errors surface a udev hint on Linux and never trigger the stale-path rediscovery cycle.
+
+## Cross-cutting concerns
+
+- Platform-specific code stays behind `cfg` gates: Linux sysfs descriptor reading and the Linux `application_id` (`src/device.rs`, `src/app.rs`), Unix-only `0600` config permissions, and the Windows rename fallback for atomic saves (`src/config.rs`).
+- Linux device access depends on the udev rule in `packaging/99-huskynext.rules`; installation assets live in `packaging/` and `assets/`.
+- Verification state per targeted system (Linux and Windows) is recorded in [STATUS.md](STATUS.md), not here.
