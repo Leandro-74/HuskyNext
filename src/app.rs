@@ -1379,19 +1379,36 @@ impl App {
             content = content.push(notice);
         }
 
+        let notifications_enabled = self.notify_settings.enabled;
         let mut harness_list = column![].spacing(10);
         for harness in Harness::ALL {
             harness_list = harness_list.push(
                 row![
-                    text(harness.label()).size(14).width(Length::Fill),
+                    text(harness.label()).size(14).width(Length::Fill).color(
+                        if notifications_enabled {
+                            C_TEXT
+                        } else {
+                            C_MUTED
+                        }
+                    ),
                     iced::widget::toggler(self.notify_settings.harness_enabled(harness))
-                        .on_toggle(move |enabled| Message::HarnessToggled(harness, enabled)),
+                        .on_toggle_maybe(if notifications_enabled {
+                            Some(move |enabled| Message::HarnessToggled(harness, enabled))
+                        } else {
+                            None
+                        }),
                 ]
                 .align_y(Alignment::Center),
             );
         }
 
-        if !Harness::ALL
+        if !notifications_enabled {
+            harness_list = harness_list.push(
+                text("Enable notifications above to choose harnesses.")
+                    .size(11)
+                    .color(C_MUTED),
+            );
+        } else if !Harness::ALL
             .iter()
             .any(|harness| self.notify_settings.harness_enabled(*harness))
         {
