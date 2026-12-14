@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "hooks": {
+    "stop": [
+      {
+        "command": "/absolute/path/to/integrations/cursor/notify.sh complete",
+        "timeout": 10
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "/absolute/path/to/integrations/cursor/notify.sh error",
+        "timeout": 10
+      }
+    ]
+  }
+}

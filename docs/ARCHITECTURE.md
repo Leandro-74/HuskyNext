@@ -32,4 +32,5 @@ HuskyNext is a Rust desktop application that controls the Husky Sled keyboard li
 
 - Platform-specific code stays behind `cfg` gates: Linux sysfs descriptor reading and the Linux `application_id` (`src/device.rs`, `src/app.rs`), Unix-only `0600` config permissions, and the Windows rename fallback for atomic saves (`src/config.rs`).
 - Linux device access depends on the udev rule in `packaging/99-huskynext.rules`; installation assets live in `packaging/` and `assets/`.
+- Harness examples in `integrations/` only invoke `huskynext --notify ...` from the outside; the application has no runtime dependency on any harness.
 - Verification state per targeted system (Linux and Windows) is recorded in [STATUS.md](STATUS.md), not here.

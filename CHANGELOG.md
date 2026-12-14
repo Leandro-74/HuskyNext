@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Windows CI verification job running the same format, clippy, test, and release build checks as Linux.
 - Windows build-from-source documentation in both READMEs.
 - Keyboard alerts with `huskynext --notify complete|attention|error`, restoring the previous lighting after the pattern.
+- Documented notification integrations for OpenCode, Antigravity, Claude Code, Codex, and Cursor in `integrations/`.
 
 ### Fixed
 

@@ -1,0 +1,23 @@
+{
+  "huskynext": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "/absolute/path/to/integrations/antigravity/notify.sh",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "ask_question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/absolute/path/to/integrations/antigravity/notify.sh attention",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

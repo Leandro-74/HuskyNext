@@ -143,6 +143,18 @@ The configuration is stored in `~/.huskynext/config.json`. To reset it, close th
 
 The options follow this priority: `--help`, `--version`, `--list`, `--notify`, `--test`.
 
+## Harness notifications
+
+`--notify` is meant to be called by agent harness hooks. Copy the example for your harness from [`integrations/`](integrations/) and merge it into that harness's own configuration. `huskynext` must be on `PATH`, or replace it with the absolute path to the binary.
+
+- **OpenCode**: copy `integrations/opencode/huskynext.ts` to `~/.config/opencode/plugins/` (or `.opencode/plugins/` in a project). It alerts on turn completion, execution failure, permission asked, and form created events.
+- **Antigravity**: merge `integrations/antigravity/hooks.json` into `~/.gemini/config/hooks.json` (or `.agents/hooks.json` in a workspace) and replace the script path. It alerts on `ask_question`, on a clean stop, and on `ERROR` termination.
+- **Claude Code**: merge `integrations/claude-code/hooks.json` into `~/.claude/settings.json`. It alerts on permission or input notifications, on turn stop, and on stop failure.
+- **Codex**: set this in the user-level `~/.codex/config.toml`: `notify = ["huskynext", "--notify", "complete"]`. Codex currently reports turn completion only; the JSON argument it appends is ignored.
+- **Cursor**: merge `integrations/cursor/hooks.json` into `.cursor/hooks.json` or `~/.cursor/hooks.json` and replace the script path. It alerts on agent stop and on tool-use failure.
+
+The Antigravity and Cursor examples are POSIX shell scripts. On Windows, run them through a POSIX shell such as Git Bash or WSL, or call `huskynext --notify KIND` directly from the harness command setting.
+
 ## Project structure
 
 ```text
@@ -167,6 +179,7 @@ HuskyNext-Rust/
 │   ├── INDEX.md         # documentation map
 │   ├── PROTOCOL.md      # HID protocol reference
 │   └── STATUS.md        # verification state
+├── integrations/     # harness notification examples
 ├── Cargo.toml
 ├── Cargo.lock
 ├── CHANGELOG.md
