@@ -6,7 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use directories::BaseDirs;
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::{KeyboardState, MAX_BRIGHTNESS, MAX_SPEED, MIN_SPEED};
+use crate::notify::{AlertKind, NotifySettings};
+use crate::protocol::{KeyboardState, MAX_BRIGHTNESS, MAX_SPEED, MIN_SPEED, Rgb};
 
 const CONFIG_DIR_NAME: &str = ".huskynext";
 const CONFIG_FILE_NAME: &str = "config.json";
@@ -42,6 +43,24 @@ pub struct Config {
     pub g: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub b: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notify_enabled: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notify_opencode: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notify_antigravity: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notify_claude_code: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notify_codex: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notify_cursor: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notify_complete_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notify_attention_color: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notify_error_color: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -115,6 +134,49 @@ impl Config {
         self.r = Some(state.color.r);
         self.g = Some(state.color.g);
         self.b = Some(state.color.b);
+    }
+
+    pub fn notify_settings(&self) -> NotifySettings {
+        let defaults = NotifySettings::default();
+        let color = |value: &Option<String>, fallback: Rgb| {
+            value
+                .as_deref()
+                .and_then(|hex| Rgb::from_hex(hex).ok())
+                .unwrap_or(fallback)
+        };
+
+        NotifySettings {
+            enabled: self.notify_enabled.unwrap_or(defaults.enabled),
+            opencode: self.notify_opencode.unwrap_or(defaults.opencode),
+            antigravity: self.notify_antigravity.unwrap_or(defaults.antigravity),
+            claude_code: self.notify_claude_code.unwrap_or(defaults.claude_code),
+            codex: self.notify_codex.unwrap_or(defaults.codex),
+            cursor: self.notify_cursor.unwrap_or(defaults.cursor),
+            complete_color: color(
+                &self.notify_complete_color,
+                defaults.color_for(AlertKind::Complete),
+            ),
+            attention_color: color(
+                &self.notify_attention_color,
+                defaults.color_for(AlertKind::Attention),
+            ),
+            error_color: color(
+                &self.notify_error_color,
+                defaults.color_for(AlertKind::Error),
+            ),
+        }
+    }
+
+    pub fn set_notify_settings(&mut self, settings: NotifySettings) {
+        self.notify_enabled = Some(settings.enabled);
+        self.notify_opencode = Some(settings.opencode);
+        self.notify_antigravity = Some(settings.antigravity);
+        self.notify_claude_code = Some(settings.claude_code);
+        self.notify_codex = Some(settings.codex);
+        self.notify_cursor = Some(settings.cursor);
+        self.notify_complete_color = Some(settings.complete_color.to_hex());
+        self.notify_attention_color = Some(settings.attention_color.to_hex());
+        self.notify_error_color = Some(settings.error_color.to_hex());
     }
 
     pub fn save(&self) -> Result<(), ConfigError> {
@@ -239,6 +301,7 @@ pub fn load_from(path: &Path) -> LoadResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::notify::{Harness, NotifySettings};
     use crate::protocol::{DEFAULT_SPEED, Effect, Rgb};
 
     #[test]
@@ -337,6 +400,34 @@ mod tests {
         let config: Config = serde_json::from_str("{}").unwrap();
         assert!(config.device().is_none());
         assert_eq!(config.keyboard_state(), KeyboardState::default());
+    }
+
+    #[test]
+    fn notify_settings_default_for_legacy_config() {
+        let config: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.notify_settings(), NotifySettings::default());
+    }
+
+    #[test]
+    fn notify_settings_round_trip_and_invalid_color_fallback() {
+        let mut config = Config::default();
+        let mut settings = NotifySettings {
+            enabled: false,
+            ..NotifySettings::default()
+        };
+        settings.set_harness(Harness::OpenCode, true);
+        settings.set_color(AlertKind::Error, Rgb::new(0x12, 0x34, 0x56));
+        config.set_notify_settings(settings);
+
+        let json = serde_json::to_string(&config).unwrap();
+        let parsed: Config = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.notify_settings(), settings);
+
+        let invalid: Config = serde_json::from_str(r#"{"notify_complete_color":"nope"}"#).unwrap();
+        assert_eq!(
+            invalid.notify_settings().complete_color,
+            NotifySettings::default().complete_color
+        );
     }
 
     #[test]

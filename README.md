@@ -132,14 +132,14 @@ The configuration is stored in `~/.huskynext/config.json`. To reset it, close th
 
 - `huskynext`: opens the graphical interface.
 - `huskynext --list`: lists the detected HID devices with their IDs, interface, Usage Page and path.
-- `huskynext --notify KIND`: flashes a short alert pattern for `complete`, `attention`, or `error`, then restores the saved lighting.
+- `huskynext --notify KIND [--from HARNESS]`: flashes two quick alerts for `complete`, `attention`, or `error`, then restores the saved lighting. The optional harness source is `opencode`, `antigravity`, `claude-code`, `codex`, or `cursor`.
 - `huskynext --test [HEX]`: sends a static color at 100% to the saved device. The default color is `8835E9`.
 - `huskynext --version`: shows the version.
 - `huskynext --help`: shows the help text.
 
 `--test` uses the device saved in the configuration. If the saved device is not found, the command fails and does not send the color to another device. Without a saved device, it prefers the Sonix or Sled controller, then the first vendor-specific device. An invalid color returns exit code 2. A warning about an invalid configuration file is printed to standard error.
 
-`--notify KIND` plays a short pattern for `complete`, `attention`, or `error`, then restores the lighting saved in the configuration. It uses the same saved-device rule as `--test`. If the graphical interface is open and the lighting changes during the alert, the interface result can take over after the alert ends.
+`--notify KIND` flashes twice quickly for `complete`, `attention`, or `error`, then restores the lighting saved in the configuration. It uses the same saved-device rule as `--test`. Harness integrations pass `--from HARNESS` so alerts can be enabled per harness in the configuration. If the graphical interface is open and the lighting changes during the alert, the interface result can take over after the alert ends.
 
 The options follow this priority: `--help`, `--version`, `--list`, `--notify`, `--test`.
 
@@ -243,7 +243,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Run the same checks locally before sending changes. On Linux, the test suite has 71 tests: 61 in the library and 10 in the binary. The tests cover report assembly, color parsing, configuration sanitization and atomic saving, report descriptor parsing, device selection with old configurations, stale path detection and report validation.
+Run the same checks locally before sending changes. On Linux, the test suite has 77 tests: 65 in the library and 12 in the binary. The tests cover report assembly, color parsing, configuration sanitization and atomic saving, report descriptor parsing, device selection with old configurations, stale path detection and report validation.
 
 ## Troubleshooting
 

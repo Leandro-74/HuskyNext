@@ -2,7 +2,7 @@ use std::process::ExitCode;
 
 use huskynext::config;
 use huskynext::device;
-use huskynext::notify::{AlertKind, alert_pattern};
+use huskynext::notify::{AlertKind, Harness, alert_pattern};
 use huskynext::protocol::{
     CONNECTION_TEST_HEX, DEFAULT_SPEED, Effect, KeyboardState, MAX_BRIGHTNESS, Rgb,
 };
@@ -20,7 +20,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::List) => list_devices(),
-        Ok(Command::Notify(kind)) => send_alert(kind),
+        Ok(Command::Notify { kind, source }) => send_alert(kind, source),
         Ok(Command::Test(color)) => send_test(color.as_deref().unwrap_or(CONNECTION_TEST_HEX)),
         Ok(Command::Gui) => match huskynext::app::run() {
             Ok(()) => ExitCode::SUCCESS,
@@ -42,7 +42,10 @@ fn main() -> ExitCode {
 enum Command {
     Gui,
     List,
-    Notify(AlertKind),
+    Notify {
+        kind: AlertKind,
+        source: Option<Harness>,
+    },
     Test(Option<String>),
     Help,
     Version,
@@ -65,11 +68,28 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
         let Some(value) = args.get(index + 1).filter(|value| !value.starts_with('-')) else {
             return Err("Missing alert kind. Use complete, attention, or error.".to_string());
         };
-        return AlertKind::from_name(value)
-            .map(Command::Notify)
-            .ok_or_else(|| {
-                format!("Unknown alert kind: {value}. Use complete, attention, or error.")
-            });
+        let kind = AlertKind::from_name(value).ok_or_else(|| {
+            format!("Unknown alert kind: {value}. Use complete, attention, or error.")
+        })?;
+
+        let source = match args.iter().position(|arg| arg == "--from") {
+            Some(index) => {
+                let Some(raw) = args.get(index + 1).filter(|value| !value.starts_with('-')) else {
+                    return Err(
+                        "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
+                            .to_string(),
+                    );
+                };
+                Some(Harness::from_name(raw).ok_or_else(|| {
+                    format!(
+                        "Unknown harness: {raw}. Use opencode, antigravity, claude-code, codex, or cursor."
+                    )
+                })?)
+            }
+            None => None,
+        };
+
+        return Ok(Command::Notify { kind, source });
     }
 
     if let Some(index) = args.iter().position(|arg| arg == "--test") {
@@ -180,7 +200,22 @@ fn send_test(color: &str) -> ExitCode {
     }
 }
 
-fn send_alert(kind: AlertKind) -> ExitCode {
+fn send_alert(kind: AlertKind, source: Option<Harness>) -> ExitCode {
+    let loaded = config::load();
+    if let Some(warning) = &loaded.warning {
+        eprintln!("{warning}");
+    }
+
+    let settings = loaded.config.notify_settings();
+    if !settings.allows(source) {
+        let reason = match source {
+            Some(harness) if settings.enabled => format!("{harness} notifications are disabled"),
+            _ => "notifications are disabled".to_string(),
+        };
+        println!("Alert {kind} ignored: {reason}.");
+        return ExitCode::SUCCESS;
+    }
+
     let candidates = match device::discover() {
         Ok(candidates) => candidates,
         Err(error) => {
@@ -189,10 +224,6 @@ fn send_alert(kind: AlertKind) -> ExitCode {
         }
     };
 
-    let loaded = config::load();
-    if let Some(warning) = &loaded.warning {
-        eprintln!("{warning}");
-    }
     let saved = loaded.config.device();
 
     let candidate = match device::select_for_test(&candidates, saved) {
@@ -208,7 +239,7 @@ fn send_alert(kind: AlertKind) -> ExitCode {
     };
 
     let base = loaded.config.keyboard_state();
-    let pattern = alert_pattern(kind, base);
+    let pattern = alert_pattern(kind, base, settings);
 
     for step in &pattern {
         if let Err(error) = device::write_to_candidate(candidate, &step.state.report()) {
@@ -243,13 +274,14 @@ fn print_help() {
 Usage:
   huskynext                 Opens the iced graphical interface
   huskynext --list          Lists detected HID devices
-  huskynext --notify KIND   Flashes an alert (complete, attention, error), then restores the previous lighting
+  huskynext --notify KIND [--from HARNESS]
+                            Flashes two quick alerts (complete, attention, error), then restores the previous lighting
   huskynext --test [HEX]    Sends a static color at 100% (default 8835E9)
   huskynext --version       Shows the version
   huskynext --help          Shows this help
 
 Examples:
-  huskynext --notify complete
+  huskynext --notify complete --from opencode
   huskynext --test 00FF88
   huskynext --list
 
@@ -317,15 +349,42 @@ mod tests {
     fn parse_args_notify_accepts_kind_and_aliases() {
         assert_eq!(
             parse_args(&args(&["--notify", "complete"])),
-            Ok(Command::Notify(AlertKind::Complete))
+            Ok(Command::Notify {
+                kind: AlertKind::Complete,
+                source: None,
+            })
         );
         assert_eq!(
             parse_args(&args(&["--notify", "agent-turn-complete"])),
-            Ok(Command::Notify(AlertKind::Complete))
+            Ok(Command::Notify {
+                kind: AlertKind::Complete,
+                source: None,
+            })
         );
         assert_eq!(
             parse_args(&args(&["--notify", "permission_prompt"])),
-            Ok(Command::Notify(AlertKind::Attention))
+            Ok(Command::Notify {
+                kind: AlertKind::Attention,
+                source: None,
+            })
+        );
+    }
+
+    #[test]
+    fn parse_args_notify_accepts_harness_source() {
+        assert_eq!(
+            parse_args(&args(&["--notify", "complete", "--from", "opencode"])),
+            Ok(Command::Notify {
+                kind: AlertKind::Complete,
+                source: Some(Harness::OpenCode),
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["--from", "claude-code", "--notify", "error"])),
+            Ok(Command::Notify {
+                kind: AlertKind::Error,
+                source: Some(Harness::ClaudeCode),
+            })
         );
     }
 
@@ -333,7 +392,10 @@ mod tests {
     fn parse_args_notify_wins_over_test() {
         assert_eq!(
             parse_args(&args(&["--test", "FF0000", "--notify", "error"])),
-            Ok(Command::Notify(AlertKind::Error))
+            Ok(Command::Notify {
+                kind: AlertKind::Error,
+                source: None,
+            })
         );
     }
 
@@ -350,6 +412,24 @@ mod tests {
         assert_eq!(
             parse_args(&args(&["--notify", "--test"])),
             Err("Missing alert kind. Use complete, attention, or error.".to_string())
+        );
+    }
+
+    #[test]
+    fn parse_args_notify_rejects_missing_or_unknown_harness() {
+        assert_eq!(
+            parse_args(&args(&["--notify", "complete", "--from"])),
+            Err(
+                "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            parse_args(&args(&["--notify", "complete", "--from", "bogus"])),
+            Err(
+                "Unknown harness: bogus. Use opencode, antigravity, claude-code, codex, or cursor."
+                    .to_string()
+            )
         );
     }
 

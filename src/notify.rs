@@ -1,9 +1,13 @@
 use std::time::Duration;
 
-use crate::protocol::{CONNECTION_TEST_COLOR, Effect, KeyboardState, MAX_BRIGHTNESS, Rgb};
+use crate::protocol::{Effect, KeyboardState, MAX_BRIGHTNESS, Rgb};
 
+pub const COMPLETE_COLOR: Rgb = Rgb::new(0x00, 0xFF, 0x00);
+pub const ATTENTION_COLOR: Rgb = Rgb::new(0xFF, 0xFF, 0x00);
 pub const ERROR_COLOR: Rgb = Rgb::new(0xFF, 0x00, 0x00);
-pub const ATTENTION_COLOR: Rgb = Rgb::new(0xFF, 0xA5, 0x00);
+
+const FLASH_ON: Duration = Duration::from_millis(220);
+const FLASH_OFF: Duration = Duration::from_millis(180);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlertKind {
@@ -13,6 +17,8 @@ pub enum AlertKind {
 }
 
 impl AlertKind {
+    pub const ALL: [Self; 3] = [Self::Complete, Self::Attention, Self::Error];
+
     pub fn from_name(input: &str) -> Option<Self> {
         match input.trim().to_ascii_lowercase().as_str() {
             "complete"
@@ -53,72 +59,182 @@ impl std::fmt::Display for AlertKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Harness {
+    OpenCode,
+    Antigravity,
+    ClaudeCode,
+    Codex,
+    Cursor,
+}
+
+impl Harness {
+    pub const ALL: [Self; 5] = [
+        Self::OpenCode,
+        Self::Antigravity,
+        Self::ClaudeCode,
+        Self::Codex,
+        Self::Cursor,
+    ];
+
+    pub fn from_name(input: &str) -> Option<Self> {
+        match input.trim().to_ascii_lowercase().as_str() {
+            "opencode" => Some(Self::OpenCode),
+            "antigravity" => Some(Self::Antigravity),
+            "claude-code" | "claude_code" | "claudecode" | "claude" => Some(Self::ClaudeCode),
+            "codex" => Some(Self::Codex),
+            "cursor" => Some(Self::Cursor),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::OpenCode => "OpenCode",
+            Self::Antigravity => "Antigravity",
+            Self::ClaudeCode => "Claude Code",
+            Self::Codex => "Codex",
+            Self::Cursor => "Cursor",
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::OpenCode => "opencode",
+            Self::Antigravity => "antigravity",
+            Self::ClaudeCode => "claude-code",
+            Self::Codex => "codex",
+            Self::Cursor => "cursor",
+        }
+    }
+}
+
+impl std::fmt::Display for Harness {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotifySettings {
+    pub enabled: bool,
+    pub opencode: bool,
+    pub antigravity: bool,
+    pub claude_code: bool,
+    pub codex: bool,
+    pub cursor: bool,
+    pub complete_color: Rgb,
+    pub attention_color: Rgb,
+    pub error_color: Rgb,
+}
+
+impl Default for NotifySettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            opencode: false,
+            antigravity: false,
+            claude_code: false,
+            codex: false,
+            cursor: false,
+            complete_color: COMPLETE_COLOR,
+            attention_color: ATTENTION_COLOR,
+            error_color: ERROR_COLOR,
+        }
+    }
+}
+
+impl NotifySettings {
+    pub fn harness_enabled(self, harness: Harness) -> bool {
+        match harness {
+            Harness::OpenCode => self.opencode,
+            Harness::Antigravity => self.antigravity,
+            Harness::ClaudeCode => self.claude_code,
+            Harness::Codex => self.codex,
+            Harness::Cursor => self.cursor,
+        }
+    }
+
+    pub fn set_harness(&mut self, harness: Harness, enabled: bool) {
+        match harness {
+            Harness::OpenCode => self.opencode = enabled,
+            Harness::Antigravity => self.antigravity = enabled,
+            Harness::ClaudeCode => self.claude_code = enabled,
+            Harness::Codex => self.codex = enabled,
+            Harness::Cursor => self.cursor = enabled,
+        }
+    }
+
+    pub fn allows(self, source: Option<Harness>) -> bool {
+        self.enabled && source.is_none_or(|harness| self.harness_enabled(harness))
+    }
+
+    pub fn color_for(self, kind: AlertKind) -> Rgb {
+        match kind {
+            AlertKind::Complete => self.complete_color,
+            AlertKind::Attention => self.attention_color,
+            AlertKind::Error => self.error_color,
+        }
+    }
+
+    pub fn set_color(&mut self, kind: AlertKind, color: Rgb) {
+        match kind {
+            AlertKind::Complete => self.complete_color = color,
+            AlertKind::Attention => self.attention_color = color,
+            AlertKind::Error => self.error_color = color,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AlertStep {
     pub state: KeyboardState,
     pub hold: Duration,
 }
 
-pub fn alert_pattern(kind: AlertKind, base: KeyboardState) -> Vec<AlertStep> {
-    let mut steps = Vec::new();
-
-    match kind {
-        AlertKind::Complete => {
-            for brightness in [1, 2, 3, MAX_BRIGHTNESS, 3, 2] {
-                steps.push(AlertStep {
-                    state: KeyboardState {
-                        effect: Effect::Static,
-                        brightness,
-                        speed: base.speed,
-                        color: CONNECTION_TEST_COLOR,
-                    },
-                    hold: Duration::from_millis(220),
-                });
-            }
-        }
-        AlertKind::Attention => push_blink(&mut steps, base, ATTENTION_COLOR, 3, 250),
-        AlertKind::Error => push_blink(&mut steps, base, ERROR_COLOR, 4, 180),
-    }
-
-    steps.push(AlertStep {
-        state: base,
-        hold: Duration::ZERO,
-    });
-    steps
-}
-
-fn push_blink(
-    steps: &mut Vec<AlertStep>,
+pub fn alert_pattern(
+    kind: AlertKind,
     base: KeyboardState,
-    color: Rgb,
-    cycles: usize,
-    hold_ms: u64,
-) {
-    for _ in 0..cycles {
-        steps.push(AlertStep {
-            state: KeyboardState {
-                effect: Effect::Static,
-                brightness: MAX_BRIGHTNESS,
-                speed: base.speed,
-                color,
-            },
-            hold: Duration::from_millis(hold_ms),
-        });
-        steps.push(AlertStep {
-            state: KeyboardState {
-                effect: Effect::Off,
-                brightness: MAX_BRIGHTNESS,
-                speed: base.speed,
-                color,
-            },
-            hold: Duration::from_millis(hold_ms),
-        });
-    }
+    settings: NotifySettings,
+) -> Vec<AlertStep> {
+    let color = settings.color_for(kind);
+    let on = KeyboardState {
+        effect: Effect::Static,
+        brightness: MAX_BRIGHTNESS,
+        speed: base.speed,
+        color,
+    };
+    let off = KeyboardState {
+        effect: Effect::Off,
+        ..on
+    };
+
+    vec![
+        AlertStep {
+            state: on,
+            hold: FLASH_ON,
+        },
+        AlertStep {
+            state: off,
+            hold: FLASH_OFF,
+        },
+        AlertStep {
+            state: on,
+            hold: FLASH_ON,
+        },
+        AlertStep {
+            state: off,
+            hold: FLASH_OFF,
+        },
+        AlertStep {
+            state: base,
+            hold: Duration::ZERO,
+        },
+    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{Effect, KeyboardState, Rgb};
 
     fn base_state() -> KeyboardState {
         KeyboardState {
@@ -179,55 +295,87 @@ mod tests {
     }
 
     #[test]
-    fn complete_pattern_ramps_brightness_and_restores_base() {
-        let base = base_state();
-        let pattern = alert_pattern(AlertKind::Complete, base);
-
-        assert_eq!(pattern.last().unwrap().state, base);
-        assert_eq!(pattern.last().unwrap().hold, Duration::ZERO);
-        let ramp: Vec<u8> = pattern[..pattern.len() - 1]
-            .iter()
-            .map(|step| step.state.brightness)
-            .collect();
-        assert_eq!(ramp, [1, 2, 3, MAX_BRIGHTNESS, 3, 2]);
-        assert!(
-            pattern[..pattern.len() - 1]
-                .iter()
-                .all(|step| step.state.effect == Effect::Static
-                    && step.state.color == CONNECTION_TEST_COLOR
-                    && step.hold > Duration::ZERO)
+    fn parses_harness_names() {
+        assert_eq!(Harness::from_name("opencode"), Some(Harness::OpenCode));
+        assert_eq!(
+            Harness::from_name("Antigravity"),
+            Some(Harness::Antigravity)
         );
+        assert_eq!(Harness::from_name("claude-code"), Some(Harness::ClaudeCode));
+        assert_eq!(Harness::from_name("claude_code"), Some(Harness::ClaudeCode));
+        assert_eq!(Harness::from_name("codex"), Some(Harness::Codex));
+        assert_eq!(Harness::from_name("cursor"), Some(Harness::Cursor));
+        assert_eq!(Harness::from_name("bogus"), None);
+        for harness in Harness::ALL {
+            assert_eq!(Harness::from_name(harness.name()), Some(harness));
+        }
     }
 
     #[test]
-    fn attention_and_error_patterns_blink_in_alert_colors() {
+    fn default_settings_enable_master_only_and_default_colors() {
+        let settings = NotifySettings::default();
+
+        assert!(settings.enabled);
+        assert!(
+            Harness::ALL
+                .iter()
+                .all(|harness| !settings.harness_enabled(*harness))
+        );
+        assert_eq!(settings.color_for(AlertKind::Complete), COMPLETE_COLOR);
+        assert_eq!(settings.color_for(AlertKind::Attention), ATTENTION_COLOR);
+        assert_eq!(settings.color_for(AlertKind::Error), ERROR_COLOR);
+        assert_eq!(COMPLETE_COLOR, Rgb::new(0x00, 0xFF, 0x00));
+        assert_eq!(ATTENTION_COLOR, Rgb::new(0xFF, 0xFF, 0x00));
+        assert_eq!(ERROR_COLOR, Rgb::new(0xFF, 0x00, 0x00));
+    }
+
+    #[test]
+    fn settings_allow_only_enabled_master_and_harness() {
+        let mut settings = NotifySettings::default();
+
+        assert!(settings.allows(None));
+        assert!(!settings.allows(Some(Harness::OpenCode)));
+
+        settings.set_harness(Harness::OpenCode, true);
+        assert!(settings.allows(Some(Harness::OpenCode)));
+        assert!(!settings.allows(Some(Harness::Cursor)));
+
+        settings.enabled = false;
+        assert!(!settings.allows(None));
+        assert!(!settings.allows(Some(Harness::OpenCode)));
+    }
+
+    #[test]
+    fn pattern_flashes_twice_in_the_kind_color_and_restores_base() {
         let base = base_state();
+        let mut settings = NotifySettings::default();
+        settings.set_color(AlertKind::Complete, Rgb::new(0x01, 0x02, 0x03));
 
-        let attention = alert_pattern(AlertKind::Attention, base);
-        assert_eq!(attention.last().unwrap().state, base);
-        assert!(
-            attention[..attention.len() - 1]
-                .iter()
-                .all(|step| step.state.color == ATTENTION_COLOR)
-        );
-        assert_eq!(attention[0].state.effect, Effect::Static);
-        assert_eq!(attention[1].state.effect, Effect::Off);
-        assert_eq!(attention[0].state.brightness, MAX_BRIGHTNESS);
+        for kind in AlertKind::ALL {
+            let pattern = alert_pattern(kind, base, settings);
+            let color = settings.color_for(kind);
 
-        let error = alert_pattern(AlertKind::Error, base);
-        assert_eq!(error.last().unwrap().state, base);
-        assert!(
-            error[..error.len() - 1]
-                .iter()
-                .all(|step| step.state.color == ERROR_COLOR)
-        );
-        assert!(error.len() > attention.len());
+            assert_eq!(pattern.len(), 5);
+            assert_eq!(pattern.last().unwrap().state, base);
+            assert_eq!(pattern.last().unwrap().hold, Duration::ZERO);
+            for flash in [0, 2] {
+                assert_eq!(pattern[flash].state.effect, Effect::Static);
+                assert_eq!(pattern[flash].state.brightness, MAX_BRIGHTNESS);
+                assert_eq!(pattern[flash].state.color, color);
+                assert!(pattern[flash].hold > Duration::ZERO);
+            }
+            for dark in [1, 3] {
+                assert_eq!(pattern[dark].state.effect, Effect::Off);
+                assert!(pattern[dark].hold > Duration::ZERO);
+            }
+        }
     }
 
     #[test]
     fn every_pattern_step_builds_a_valid_report() {
-        for kind in [AlertKind::Complete, AlertKind::Attention, AlertKind::Error] {
-            for step in alert_pattern(kind, base_state()) {
+        let settings = NotifySettings::default();
+        for kind in AlertKind::ALL {
+            for step in alert_pattern(kind, base_state(), settings) {
                 let report = step.state.report();
                 assert_eq!(report.len(), crate::protocol::REPORT_LEN);
                 assert_eq!(report[0], crate::protocol::REPORT_ID);
