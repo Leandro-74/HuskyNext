@@ -4,30 +4,34 @@ Living state of the project. Rewritten at the end of each session; not an append
 
 ## Current state
 
-- Version 0.1.0 released. Unreleased changes contain the repository structure adoption and the Windows clippy fix; no application behavior changed.
-- Base structure is in place for new feature work: project `AGENTS.md`, `docs/` (`INDEX.md`, `ARCHITECTURE.md`, this file, `PROTOCOL.md`), `.gitattributes`, completed `.gitignore`, README pair, and `CHANGELOG.md` with an `[Unreleased]` section.
-- Issue-tracked workflow adopted: #2 (bootstrap), #3 (Windows clippy fix), and #4 (Windows CI) are the reference issues for this session.
+- Branch `beta` (from `main` at `69668a1`): version 0.1.0 released on `main`; the unreleased changes on this branch add keyboard alerts for agent harness events (issue #5).
+- `huskynext --notify complete|attention|error` plays a short lighting pattern on the saved device and restores the previous lighting; documented integrations live in `integrations/` for OpenCode, Antigravity, Claude Code, Codex, and Cursor.
+- No application behavior changed outside the new `--notify` command and its patterns.
 
 ## Verification
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
-| Linux (Ubuntu CI) | `ee4d9ad` | `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all-targets`, `cargo build --release`, Rust 1.88.0 and stable | Pass |
-| Windows (local, `stable-x86_64-pc-windows-gnu`) | `f917a29` | Same four checks; 54 library + 7 binary tests pass (1 Unix-only permission test is not compiled on Windows) | Pass |
-| Windows (CI, MSVC) | `ee4d9ad` | Same four checks, Rust 1.88.0 and stable | Pass |
+| Linux (Ubuntu CI) | `69668a1` (base) | `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all-targets`, `cargo build --release`, Rust 1.88.0 and stable | Pass |
+| Windows (local, `stable-x86_64-pc-windows-gnu`) | `b26e982` | Same four checks; 60 library + 10 binary tests pass (1 Unix-only permission test is not compiled on Windows) | Pass |
 
-Docs-only commits after `ee4d9ad` do not change code; CI re-ran on push for that state.
+Feature-specific verification:
+
+- Antigravity: live isolated-workspace run with `agy` 1.5.26 triggered the shipped `Stop` hook script, which issued `--notify complete` to a stub binary; error, idle, and `ask_question` paths were verified with stubbed payloads in Git Bash.
+- OpenCode: live isolated-project run with OpenCode v2.4.3 delivered `session.execution.succeeded` to the shipped plugin, which issued `--notify complete` (verified with an absolute stub path; the long-running service does not inherit a later `PATH` change).
+- Claude Code, Codex, and Cursor integrations are based on upstream documentation only; those harnesses were not exercised live this session.
 
 ## Work in progress
 
-- None. This rewrite closes the adoption session (issue #2).
+- None. This rewrite closes the session for issue #5 on branch `beta`.
 
 ## Next steps
 
-- New features: open a dedicated issue per logical unit before implementing, then record verification here at the end of the session that lands them.
+- Try the beta build with the real keyboard: `huskynext --notify complete`, then wire one harness plugin/hook from `integrations/` and confirm the pattern and restore on hardware.
+- Decide when `beta` is ready to merge or open a pull request into `main`; GUI notification settings stay a separate issue if wanted.
 
 ## Blockers and gaps
 
-- Hardware lighting control is not verified automatically on either system; tests cover device selection and report validation with fake candidates, and a real keyboard test remains manual.
-- On the Windows development machine used this session, the default MSVC toolchain has no locally installed linker, so local MSVC runs are unverified there; local evidence is the GNU toolchain run above, and MSVC evidence is the Windows CI job.
-- Arch Linux is covered only as generic Linux through Ubuntu CI; no Arch-specific local verification is recorded.
+- Hardware lighting patterns are not verified on a real keyboard this session; the `--notify` patterns are covered by unit tests and stubbed harness runs only.
+- The OpenCode example prefers an absolute binary path because the long-running OpenCode service may have started before `huskynext` was added to `PATH`.
+- Local Windows MSVC toolchain remains unverified on the development machine (no local linker); GNU local runs and Windows CI are the evidence. Arch Linux remains covered only as generic Linux through Ubuntu CI.
