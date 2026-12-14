@@ -18,6 +18,7 @@ HuskyNext is a Rust desktop application that controls the Husky Sled keyboard li
 | `src/device.rs` | HID enumeration, candidate discovery and selection, stale-path rediscovery, report validation, and writes through `hidapi`. |
 | `src/protocol.rs` | Report layout, effects, brightness and speed levels, color encoding, and lighting-state sanitization. |
 | `src/main.rs` | Argument parsing, diagnostics output, and GUI launch. |
+| `src/notify.rs` | Alert kinds (`complete`, `attention`, `error`) and the timed lighting patterns played by `--notify`, always ending by restoring the previous state. |
 
 ## Invariants
 

@@ -39,6 +39,7 @@ A interface é construída com iced. As configurações ficam em um pequeno arqu
 - Leia arquivos de configuração JSON antigos no formato plano e saneie valores inválidos antes de enviar.
 - Grave a configuração de forma atômica, com permissões restritas ao usuário.
 - Diagnostique o dispositivo pela linha de comando com `--list` e `--test`.
+- Pisque um alerta no teclado pela linha de comando com `--notify`, para hooks e scripts de harnesses.
 - Conceda acesso com uma regra udev que usa `TAG+="uaccess"` em vez de abrir o dispositivo para todos os usuários.
 
 ## Requisitos
@@ -131,13 +132,16 @@ A configuração fica em `~/.huskynext/config.json`. Para redefini-la, feche o a
 
 - `huskynext`: abre a interface gráfica.
 - `huskynext --list`: lista os dispositivos HID detectados com IDs, interface, Usage Page e path.
+- `huskynext --notify KIND`: pisca um padrão de alerta curto para `complete`, `attention` ou `error` e depois restaura a iluminação salva.
 - `huskynext --test [HEX]`: envia uma cor estática a 100% para o dispositivo salvo. A cor padrão é `8835E9`.
 - `huskynext --version`: mostra a versão.
 - `huskynext --help`: mostra o texto de ajuda.
 
 `--test` usa o dispositivo salvo na configuração. Se o dispositivo salvo não for encontrado, o comando falha e não envia a cor para outro dispositivo. Sem dispositivo salvo, ele prefere a controladora Sonix ou Sled e depois o primeiro dispositivo vendor-specific. Uma cor inválida retorna o código de saída 2. Um aviso sobre arquivo de configuração inválido é impresso na saída de erro padrão.
 
-As opções seguem esta prioridade: `--help`, `--version`, `--list`, `--test`.
+`--notify KIND` executa um padrão curto para `complete`, `attention` ou `error` e depois restaura a iluminação salva na configuração. Ele usa a mesma regra de dispositivo salvo do `--test`. Se a interface gráfica estiver aberta e a iluminação mudar durante o alerta, o resultado da interface pode assumir depois que o alerta terminar.
+
+As opções seguem esta prioridade: `--help`, `--version`, `--list`, `--notify`, `--test`.
 
 ## Estrutura do projeto
 
@@ -150,6 +154,7 @@ HuskyNext-Rust/
 │   ├── device.rs    # enumeração HID, descoberta, seleção e escrita
 │   ├── lib.rs       # raiz da biblioteca
 │   ├── main.rs      # entrada, linha de comando e diagnóstico
+│   ├── notify.rs    # tipos de alerta e padrões de iluminação
 │   └── protocol.rs  # efeitos, brilho, velocidade, cor e layout do relatório
 ├── assets/
 │   └── logo.png
@@ -225,7 +230,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Rode as mesmas verificações localmente antes de enviar alterações. No Linux, a suíte tem 62 testes: 55 na biblioteca e 7 no binário. Os testes cobrem a montagem do relatório, o parsing de cor, a sanitização e a gravação atômica da configuração, o parsing de report descriptors, a seleção de dispositivo com configurações antigas, a detecção de path obsoleto e a validação do relatório.
+Rode as mesmas verificações localmente antes de enviar alterações. No Linux, a suíte tem 71 testes: 61 na biblioteca e 10 no binário. Os testes cobrem a montagem do relatório, o parsing de cor, a sanitização e a gravação atômica da configuração, o parsing de report descriptors, a seleção de dispositivo com configurações antigas, a detecção de path obsoleto e a validação do relatório.
 
 ## Solução de problemas
 

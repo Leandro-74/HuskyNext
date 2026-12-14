@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use huskynext::config;
 use huskynext::device;
+use huskynext::notify::{AlertKind, alert_pattern};
 use huskynext::protocol::{
     CONNECTION_TEST_HEX, DEFAULT_SPEED, Effect, KeyboardState, MAX_BRIGHTNESS, Rgb,
 };
@@ -19,6 +20,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::List) => list_devices(),
+        Ok(Command::Notify(kind)) => send_alert(kind),
         Ok(Command::Test(color)) => send_test(color.as_deref().unwrap_or(CONNECTION_TEST_HEX)),
         Ok(Command::Gui) => match huskynext::app::run() {
             Ok(()) => ExitCode::SUCCESS,
@@ -40,6 +42,7 @@ fn main() -> ExitCode {
 enum Command {
     Gui,
     List,
+    Notify(AlertKind),
     Test(Option<String>),
     Help,
     Version,
@@ -56,6 +59,17 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
 
     if args.iter().any(|arg| arg == "--list") {
         return Ok(Command::List);
+    }
+
+    if let Some(index) = args.iter().position(|arg| arg == "--notify") {
+        let Some(value) = args.get(index + 1).filter(|value| !value.starts_with('-')) else {
+            return Err("Missing alert kind. Use complete, attention, or error.".to_string());
+        };
+        return AlertKind::from_name(value)
+            .map(Command::Notify)
+            .ok_or_else(|| {
+                format!("Unknown alert kind: {value}. Use complete, attention, or error.")
+            });
     }
 
     if let Some(index) = args.iter().position(|arg| arg == "--test") {
@@ -166,6 +180,62 @@ fn send_test(color: &str) -> ExitCode {
     }
 }
 
+fn send_alert(kind: AlertKind) -> ExitCode {
+    let candidates = match device::discover() {
+        Ok(candidates) => candidates,
+        Err(error) => {
+            eprintln!("Failed to enumerate devices: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let loaded = config::load();
+    if let Some(warning) = &loaded.warning {
+        eprintln!("{warning}");
+    }
+    let saved = loaded.config.device();
+
+    let candidate = match device::select_for_test(&candidates, saved) {
+        Ok(candidate) => candidate,
+        Err(error) => {
+            eprintln!("{error}");
+            if let Some(hint) = error.user_hint() {
+                eprintln!();
+                eprintln!("{hint}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+
+    let base = loaded.config.keyboard_state();
+    let pattern = alert_pattern(kind, base);
+
+    for step in &pattern {
+        if let Err(error) = device::write_to_candidate(candidate, &step.state.report()) {
+            eprintln!("{error}");
+            if let Some(hint) = error.user_hint() {
+                eprintln!();
+                eprintln!("{hint}");
+            }
+            if step.state != base {
+                let _ = device::write_to_candidate(candidate, &base.report());
+            }
+            return ExitCode::FAILURE;
+        }
+        if !step.hold.is_zero() {
+            std::thread::sleep(step.hold);
+        }
+    }
+
+    println!(
+        "Alert {kind} sent to {} ({}): {} reports, previous lighting restored.",
+        candidate.display_name(),
+        candidate.ids(),
+        pattern.len()
+    );
+    ExitCode::SUCCESS
+}
+
 fn print_help() {
     println!(
         "HuskyNext {version}
@@ -173,15 +243,17 @@ fn print_help() {
 Usage:
   huskynext                 Opens the iced graphical interface
   huskynext --list          Lists detected HID devices
+  huskynext --notify KIND   Flashes an alert (complete, attention, error), then restores the previous lighting
   huskynext --test [HEX]    Sends a static color at 100% (default 8835E9)
   huskynext --version       Shows the version
   huskynext --help          Shows this help
 
 Examples:
+  huskynext --notify complete
   huskynext --test 00FF88
   huskynext --list
 
-Without --test, the device saved in ~/.huskynext/config.json is used.
+With --test or --notify, the device saved in ~/.huskynext/config.json is used.
 The configuration and protocol are unofficial and may vary by firmware.",
         version = env!("CARGO_PKG_VERSION")
     );
@@ -238,6 +310,46 @@ mod tests {
         assert_eq!(
             parse_args(&args(&["--test", "-x"])),
             Ok(Command::Test(None))
+        );
+    }
+
+    #[test]
+    fn parse_args_notify_accepts_kind_and_aliases() {
+        assert_eq!(
+            parse_args(&args(&["--notify", "complete"])),
+            Ok(Command::Notify(AlertKind::Complete))
+        );
+        assert_eq!(
+            parse_args(&args(&["--notify", "agent-turn-complete"])),
+            Ok(Command::Notify(AlertKind::Complete))
+        );
+        assert_eq!(
+            parse_args(&args(&["--notify", "permission_prompt"])),
+            Ok(Command::Notify(AlertKind::Attention))
+        );
+    }
+
+    #[test]
+    fn parse_args_notify_wins_over_test() {
+        assert_eq!(
+            parse_args(&args(&["--test", "FF0000", "--notify", "error"])),
+            Ok(Command::Notify(AlertKind::Error))
+        );
+    }
+
+    #[test]
+    fn parse_args_notify_rejects_missing_or_unknown_kind() {
+        assert_eq!(
+            parse_args(&args(&["--notify"])),
+            Err("Missing alert kind. Use complete, attention, or error.".to_string())
+        );
+        assert_eq!(
+            parse_args(&args(&["--notify", "bogus"])),
+            Err("Unknown alert kind: bogus. Use complete, attention, or error.".to_string())
+        );
+        assert_eq!(
+            parse_args(&args(&["--notify", "--test"])),
+            Err("Missing alert kind. Use complete, attention, or error.".to_string())
         );
     }
 

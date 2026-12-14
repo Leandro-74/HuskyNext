@@ -39,6 +39,7 @@ The interface is built with iced. Settings live in a small JSON file, and every 
 - Read old flat JSON configuration files and sanitize invalid values before sending.
 - Write the configuration atomically, with owner-only permissions.
 - Diagnose the device from the command line with `--list` and `--test`.
+- Flash a keyboard alert from the command line with `--notify`, for harness hooks and scripts.
 - Grant access with a udev rule that uses `TAG+="uaccess"` instead of opening the device to every user.
 
 ## Requirements
@@ -131,13 +132,16 @@ The configuration is stored in `~/.huskynext/config.json`. To reset it, close th
 
 - `huskynext`: opens the graphical interface.
 - `huskynext --list`: lists the detected HID devices with their IDs, interface, Usage Page and path.
+- `huskynext --notify KIND`: flashes a short alert pattern for `complete`, `attention`, or `error`, then restores the saved lighting.
 - `huskynext --test [HEX]`: sends a static color at 100% to the saved device. The default color is `8835E9`.
 - `huskynext --version`: shows the version.
 - `huskynext --help`: shows the help text.
 
 `--test` uses the device saved in the configuration. If the saved device is not found, the command fails and does not send the color to another device. Without a saved device, it prefers the Sonix or Sled controller, then the first vendor-specific device. An invalid color returns exit code 2. A warning about an invalid configuration file is printed to standard error.
 
-The options follow this priority: `--help`, `--version`, `--list`, `--test`.
+`--notify KIND` plays a short pattern for `complete`, `attention`, or `error`, then restores the lighting saved in the configuration. It uses the same saved-device rule as `--test`. If the graphical interface is open and the lighting changes during the alert, the interface result can take over after the alert ends.
+
+The options follow this priority: `--help`, `--version`, `--list`, `--notify`, `--test`.
 
 ## Project structure
 
@@ -150,6 +154,7 @@ HuskyNext-Rust/
 │   ├── device.rs    # HID enumeration, discovery, selection and writes
 │   ├── lib.rs       # library root
 │   ├── main.rs      # entry point, command line and diagnostics
+│   ├── notify.rs    # alert kinds and lighting patterns
 │   └── protocol.rs  # effects, brightness, speed, color and report layout
 ├── assets/
 │   └── logo.png
@@ -225,7 +230,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Run the same checks locally before sending changes. On Linux, the test suite has 62 tests: 55 in the library and 7 in the binary. The tests cover report assembly, color parsing, configuration sanitization and atomic saving, report descriptor parsing, device selection with old configurations, stale path detection and report validation.
+Run the same checks locally before sending changes. On Linux, the test suite has 71 tests: 61 in the library and 10 in the binary. The tests cover report assembly, color parsing, configuration sanitization and atomic saving, report descriptor parsing, device selection with old configurations, stale path detection and report validation.
 
 ## Troubleshooting
 

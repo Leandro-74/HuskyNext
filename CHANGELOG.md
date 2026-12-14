@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Project instructions (`AGENTS.md`) and a `docs/` documentation structure (`INDEX.md`, `ARCHITECTURE.md`, `STATUS.md`), with the protocol reference moved to `docs/PROTOCOL.md`.
 - Windows CI verification job running the same format, clippy, test, and release build checks as Linux.
 - Windows build-from-source documentation in both READMEs.
+- Keyboard alerts with `huskynext --notify complete|attention|error`, restoring the previous lighting after the pattern.
 
 ### Fixed
 
