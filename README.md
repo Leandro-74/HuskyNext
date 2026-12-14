@@ -40,6 +40,7 @@ The interface is built with iced. Settings live in a small JSON file, and every 
 - Write the configuration atomically, with owner-only permissions.
 - Diagnose the device from the command line with `--list` and `--test`.
 - Flash a keyboard alert from the command line with `--notify`, for harness hooks and scripts.
+- Enable or disable harness alerts and choose the color of each alert on the Notifications page.
 - Grant access with a udev rule that uses `TAG+="uaccess"` instead of opening the device to every user.
 
 ## Requirements
@@ -115,7 +116,7 @@ For a system-wide icon, use `/usr/share/icons/hicolor/512x512/apps/huskynext.png
 huskynext
 ```
 
-The application opens with three pages: **Lighting**, **Connection** and **About**. The sidebar shows the current connection state.
+The application opens with four pages: **Lighting**, **Connection**, **Notifications** and **About**. The sidebar shows the current connection state.
 
 ### First run
 

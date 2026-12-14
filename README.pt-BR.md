@@ -40,6 +40,7 @@ A interface é construída com iced. As configurações ficam em um pequeno arqu
 - Grave a configuração de forma atômica, com permissões restritas ao usuário.
 - Diagnostique o dispositivo pela linha de comando com `--list` e `--test`.
 - Pisque um alerta no teclado pela linha de comando com `--notify`, para hooks e scripts de harnesses.
+- Habilite ou desabilite os alertas de harnesses e escolha a cor de cada alerta na página Notifications.
 - Conceda acesso com uma regra udev que usa `TAG+="uaccess"` em vez de abrir o dispositivo para todos os usuários.
 
 ## Requisitos
@@ -115,7 +116,7 @@ Para um ícone de sistema, use `/usr/share/icons/hicolor/512x512/apps/huskynext.
 huskynext
 ```
 
-O aplicativo abre com três páginas: **Lighting**, **Connection** e **About**. A barra lateral mostra o estado atual da conexão.
+O aplicativo abre com quatro páginas: **Lighting**, **Connection**, **Notifications** e **About**. A barra lateral mostra o estado atual da conexão.
 
 ### Primeira execução
 

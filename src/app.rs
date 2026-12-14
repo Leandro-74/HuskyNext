@@ -21,6 +21,9 @@ use iced::{
 use crate::color::Hsv;
 use crate::config::{self, Config, DeviceConfig};
 use crate::device::{self, DeviceCandidate, DeviceError};
+use crate::notify::{
+    ATTENTION_COLOR, AlertKind, COMPLETE_COLOR, ERROR_COLOR, Harness, NotifySettings,
+};
 use crate::protocol::{
     CONNECTION_TEST_COLOR, DEFAULT_SPEED, Effect, KeyboardState, MAX_BRIGHTNESS, MAX_SPEED,
     MIN_SPEED, Rgb, brightness_percent,
@@ -57,6 +60,7 @@ const SAVE_DELAY: Duration = Duration::from_millis(450);
 enum Page {
     Lighting,
     Connection,
+    Notifications,
     About,
 }
 
@@ -145,6 +149,11 @@ enum Message {
     ManualIfaceChanged(String),
     ManualUsageChanged(String),
     ManualConnect,
+    NotifyEnabledChanged(bool),
+    HarnessToggled(Harness, bool),
+    NotifyHexChanged(AlertKind, String),
+    NotifyHexSubmitted(AlertKind),
+    NotifyPresetColor(AlertKind, Rgb),
 }
 
 pub struct App {
@@ -167,6 +176,9 @@ pub struct App {
     manual_pid: String,
     manual_iface: String,
     manual_usage: String,
+    notify_settings: NotifySettings,
+    notify_hex_inputs: [String; 3],
+    notify_hex_errors: [Option<String>; 3],
     logo: ImageHandle,
 }
 
@@ -175,6 +187,7 @@ impl App {
         let loaded = config::load();
         let config = loaded.config;
         let state = config.keyboard_state();
+        let notify_settings = config.notify_settings();
 
         let mut notice = loaded.warning.map(Notice::warning);
         let candidates = match device::discover() {
@@ -246,6 +259,13 @@ impl App {
             manual_pid,
             manual_iface,
             manual_usage,
+            notify_hex_inputs: [
+                notify_settings.complete_color.to_hex(),
+                notify_settings.attention_color.to_hex(),
+                notify_settings.error_color.to_hex(),
+            ],
+            notify_hex_errors: [None, None, None],
+            notify_settings,
             logo: ImageHandle::from_bytes(&include_bytes!("../assets/logo.png")[..]),
         }
     }
@@ -309,6 +329,24 @@ impl App {
                 self.hex_error = Some(error.to_string());
                 false
             }
+        }
+    }
+
+    fn set_notify_color(&mut self, kind: AlertKind, color: Rgb) {
+        self.notify_settings.set_color(kind, color);
+        let index = alert_kind_index(kind);
+        self.notify_hex_inputs[index] = color.to_hex();
+        self.notify_hex_errors[index] = None;
+        self.save_notify_settings();
+    }
+
+    fn save_notify_settings(&mut self) {
+        self.config.set_notify_settings(self.notify_settings);
+        if let Err(error) = self.config.save() {
+            self.notice = Some(
+                Notice::warning("Notification settings not saved")
+                    .with_detail(format!("The configuration could not be written: {error}")),
+            );
         }
     }
 
@@ -706,6 +744,26 @@ impl App {
                     },
                 ));
             }
+            Message::NotifyEnabledChanged(enabled) => {
+                self.notify_settings.enabled = enabled;
+                self.save_notify_settings();
+            }
+            Message::HarnessToggled(harness, enabled) => {
+                self.notify_settings.set_harness(harness, enabled);
+                self.save_notify_settings();
+            }
+            Message::NotifyHexChanged(kind, value) => {
+                self.notify_hex_inputs[alert_kind_index(kind)] = value;
+            }
+            Message::NotifyHexSubmitted(kind) => {
+                let index = alert_kind_index(kind);
+                let input = self.notify_hex_inputs[index].clone();
+                match Rgb::from_hex(&input) {
+                    Ok(color) => self.set_notify_color(kind, color),
+                    Err(error) => self.notify_hex_errors[index] = Some(error.to_string()),
+                }
+            }
+            Message::NotifyPresetColor(kind, color) => self.set_notify_color(kind, color),
             Message::DismissNotice => self.notice = None,
             Message::Rescan => self.rescan(),
             Message::ShowAllToggled(show_all) => self.show_all_devices = show_all,
@@ -739,6 +797,7 @@ impl App {
         let content = match self.page {
             Page::Lighting => self.lighting_page(),
             Page::Connection => self.connection_page(),
+            Page::Notifications => self.notifications_page(),
             Page::About => self.about_page(),
         };
 
@@ -799,6 +858,7 @@ impl App {
         let nav = column![
             nav_button("Lighting", Page::Lighting, self.page),
             nav_button("Connection", Page::Connection, self.page),
+            nav_button("Notifications", Page::Notifications, self.page),
             nav_button("About", Page::About, self.page),
         ]
         .spacing(6);
@@ -1308,6 +1368,113 @@ impl App {
         .into()
     }
 
+    fn notifications_page(&self) -> Element<'_, Message> {
+        let header = self.page_header(
+            "Notifications",
+            "Choose which harnesses can flash an alert, and the color of each alert.",
+        );
+
+        let mut content = column![header].spacing(18);
+        if let Some(notice) = self.notice_view() {
+            content = content.push(notice);
+        }
+
+        let mut harness_list = column![].spacing(10);
+        for harness in Harness::ALL {
+            harness_list = harness_list.push(
+                row![
+                    text(harness.label()).size(14).width(Length::Fill),
+                    iced::widget::toggler(self.notify_settings.harness_enabled(harness))
+                        .on_toggle(move |enabled| Message::HarnessToggled(harness, enabled)),
+                ]
+                .align_y(Alignment::Center),
+            );
+        }
+
+        if !Harness::ALL
+            .iter()
+            .any(|harness| self.notify_settings.harness_enabled(*harness))
+        {
+            harness_list = harness_list.push(
+                text("No harness is enabled yet. Enable at least one to receive alerts.")
+                    .size(11)
+                    .color(C_MUTED),
+            );
+        }
+
+        let harnesses = card(
+            column![
+                text("Harnesses").size(16).font(bold()),
+                row![
+                    text("Enable notifications").size(14).width(Length::Fill),
+                    iced::widget::toggler(self.notify_settings.enabled)
+                        .on_toggle(Message::NotifyEnabledChanged),
+                ]
+                .align_y(Alignment::Center),
+                harness_list,
+            ]
+            .spacing(12),
+        );
+
+        let presets = [
+            Rgb::WHITE,
+            COMPLETE_COLOR,
+            ATTENTION_COLOR,
+            ERROR_COLOR,
+            Rgb::new(0xFF, 0x57, 0x33),
+            Rgb::new(0x3B, 0x82, 0xF6),
+            Rgb::new(0xA8, 0x55, 0xF7),
+        ];
+
+        let mut color_rows = column![].spacing(14);
+        for kind in AlertKind::ALL {
+            let index = alert_kind_index(kind);
+            let has_error = self.notify_hex_errors[index].is_some();
+            let hint = self.notify_hex_errors[index]
+                .clone()
+                .unwrap_or_else(|| "HEX color".to_string());
+
+            let mut preset_row = row![].spacing(6);
+            for rgb in presets {
+                preset_row = preset_row.push(notify_preset_button(kind, rgb));
+            }
+
+            color_rows = color_rows.push(
+                row![
+                    container("")
+                        .width(Length::Fixed(40.0))
+                        .height(Length::Fixed(40.0))
+                        .style(preview_style(iced_color(
+                            self.notify_settings.color_for(kind)
+                        ))),
+                    column![
+                        text(alert_kind_label(kind)).size(14),
+                        text(hint)
+                            .size(11)
+                            .color(if has_error { C_ERROR } else { C_MUTED }),
+                    ]
+                    .spacing(3)
+                    .width(Length::Fixed(170.0)),
+                    text_input("#RRGGBB", &self.notify_hex_inputs[index])
+                        .on_input(move |value| Message::NotifyHexChanged(kind, value))
+                        .on_submit(Message::NotifyHexSubmitted(kind))
+                        .padding(9)
+                        .size(13)
+                        .width(Length::Fixed(150.0))
+                        .style(input_style(has_error)),
+                    preset_row,
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            );
+        }
+
+        let colors =
+            card(column![text("Alert colors").size(16).font(bold()), color_rows,].spacing(12));
+
+        content.push(harnesses).push(colors).into()
+    }
+
     fn about_page(&self) -> Element<'_, Message> {
         let header = self.page_header(
             "About",
@@ -1761,6 +1928,33 @@ fn field<'a>(
     .spacing(4)
     .width(Length::Fill)
     .into()
+}
+
+fn alert_kind_index(kind: AlertKind) -> usize {
+    match kind {
+        AlertKind::Complete => 0,
+        AlertKind::Attention => 1,
+        AlertKind::Error => 2,
+    }
+}
+
+fn alert_kind_label(kind: AlertKind) -> &'static str {
+    match kind {
+        AlertKind::Complete => "Complete",
+        AlertKind::Attention => "Attention",
+        AlertKind::Error => "Error",
+    }
+}
+
+fn notify_preset_button(kind: AlertKind, rgb: Rgb) -> Element<'static, Message> {
+    let color = iced_color(rgb);
+
+    button("")
+        .width(Length::Fixed(28.0))
+        .height(Length::Fixed(28.0))
+        .style(move |_, _| preset_style(color))
+        .on_press(Message::NotifyPresetColor(kind, rgb))
+        .into()
 }
 
 fn nav_button(label: &'static str, page: Page, current: Page) -> Element<'static, Message> {
