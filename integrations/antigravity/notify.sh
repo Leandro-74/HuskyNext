@@ -5,7 +5,7 @@
 input=$(cat)
 
 notify() {
-  huskynext --notify "$1" >/dev/null 2>&1 || true
+  huskynext --notify "$1" --from antigravity >/dev/null 2>&1 || true
 }
 
 if [ "${1:-}" = "attention" ]; then

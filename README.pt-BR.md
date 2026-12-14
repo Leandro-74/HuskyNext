@@ -146,12 +146,12 @@ As opções seguem esta prioridade: `--help`, `--version`, `--list`, `--notify`,
 
 ## Notificações de harnesses
 
-O `--notify` foi feito para ser chamado por hooks de harnesses de agentes. Copie o exemplo do seu harness de [`integrations/`](integrations/) e incorpore-o à configuração do próprio harness. O `huskynext` precisa estar no `PATH`, ou substitua-o pelo caminho absoluto do binário.
+O `--notify` foi feito para ser chamado por hooks de harnesses de agentes. Copie o exemplo do seu harness de [`integrations/`](integrations/) e incorpore-o à configuração do próprio harness. O `huskynext` precisa estar no `PATH`, ou substitua-o pelo caminho absoluto do binário. Os alertas só tocam para harnesses habilitados na página **Notifications**; nenhum harness vem habilitado por padrão.
 
 - **OpenCode**: copie `integrations/opencode/huskynext.ts` para `~/.config/opencode/plugins/` (ou `.opencode/plugins/` em um projeto). Ele alerta na conclusão do turno, na falha de execução, em pedido de permissão e na criação de formulário.
 - **Antigravity**: incorpore `integrations/antigravity/hooks.json` em `~/.gemini/config/hooks.json` (ou `.agents/hooks.json` em um workspace) e substitua o caminho do script. Ele alerta em `ask_question`, em parada limpa e em término `ERROR`.
 - **Claude Code**: incorpore `integrations/claude-code/hooks.json` em `~/.claude/settings.json`. Ele alerta em notificações de permissão ou entrada, no fim do turno e na falha de parada.
-- **Codex**: defina isto no arquivo de usuário `~/.codex/config.toml`: `notify = ["huskynext", "--notify", "complete"]`. O Codex atualmente só reporta a conclusão do turno; o argumento JSON que ele anexa é ignorado.
+- **Codex**: defina isto no arquivo de usuário `~/.codex/config.toml`: `notify = ["huskynext", "--notify", "complete", "--from", "codex"]`. O Codex atualmente só reporta a conclusão do turno; o argumento JSON que ele anexa é ignorado.
 - **Cursor**: incorpore `integrations/cursor/hooks.json` em `.cursor/hooks.json` ou `~/.cursor/hooks.json` e substitua o caminho do script. Ele alerta no fim do agente e na falha de uso de ferramenta.
 
 Os exemplos de Antigravity e Cursor são scripts shell POSIX. No Windows, execute-os por um shell POSIX como Git Bash ou WSL, ou chame `huskynext --notify KIND` diretamente na configuração de comando do harness.

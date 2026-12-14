@@ -28,7 +28,8 @@ export default Plugin.define({
           ],
         })) {
           const kind = ALERTS[event.type]
-          if (kind) execFile("huskynext", ["--notify", kind], () => {})
+          if (kind)
+            execFile("huskynext", ["--notify", kind, "--from", "opencode"], () => {})
         }
       } catch {
         // The event stream ended or was aborted during unload.

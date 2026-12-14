@@ -146,12 +146,12 @@ The options follow this priority: `--help`, `--version`, `--list`, `--notify`, `
 
 ## Harness notifications
 
-`--notify` is meant to be called by agent harness hooks. Copy the example for your harness from [`integrations/`](integrations/) and merge it into that harness's own configuration. `huskynext` must be on `PATH`, or replace it with the absolute path to the binary.
+`--notify` is meant to be called by agent harness hooks. Copy the example for your harness from [`integrations/`](integrations/) and merge it into that harness's own configuration. `huskynext` must be on `PATH`, or replace it with the absolute path to the binary. Alerts only play for harnesses enabled on the **Notifications** page; no harness is enabled by default.
 
 - **OpenCode**: copy `integrations/opencode/huskynext.ts` to `~/.config/opencode/plugins/` (or `.opencode/plugins/` in a project). It alerts on turn completion, execution failure, permission asked, and form created events.
 - **Antigravity**: merge `integrations/antigravity/hooks.json` into `~/.gemini/config/hooks.json` (or `.agents/hooks.json` in a workspace) and replace the script path. It alerts on `ask_question`, on a clean stop, and on `ERROR` termination.
 - **Claude Code**: merge `integrations/claude-code/hooks.json` into `~/.claude/settings.json`. It alerts on permission or input notifications, on turn stop, and on stop failure.
-- **Codex**: set this in the user-level `~/.codex/config.toml`: `notify = ["huskynext", "--notify", "complete"]`. Codex currently reports turn completion only; the JSON argument it appends is ignored.
+- **Codex**: set this in the user-level `~/.codex/config.toml`: `notify = ["huskynext", "--notify", "complete", "--from", "codex"]`. Codex currently reports turn completion only; the JSON argument it appends is ignored.
 - **Cursor**: merge `integrations/cursor/hooks.json` into `.cursor/hooks.json` or `~/.cursor/hooks.json` and replace the script path. It alerts on agent stop and on tool-use failure.
 
 The Antigravity and Cursor examples are POSIX shell scripts. On Windows, run them through a POSIX shell such as Git Bash or WSL, or call `huskynext --notify KIND` directly from the harness command setting.
