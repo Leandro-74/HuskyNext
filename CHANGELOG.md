@@ -4,6 +4,18 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Project instructions (`AGENTS.md`) and a `docs/` documentation structure (`INDEX.md`, `ARCHITECTURE.md`, `STATUS.md`), with the protocol reference moved to `docs/PROTOCOL.md`.
+- Windows CI verification job running the same format, clippy, test, and release build checks as Linux.
+- Windows build-from-source documentation in both READMEs.
+
+### Fixed
+
+- Clippy on Windows: cfg-gated Linux mutations no longer trigger unused-mut warnings outside Linux, keeping Linux behavior unchanged.
+
 ## [0.1.0] - 2026-11-23
 
 First public release.
