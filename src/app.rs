@@ -21,6 +21,7 @@ use iced::{
 use crate::color::Hsv;
 use crate::config::{self, Config, DeviceConfig};
 use crate::device::{self, DeviceCandidate, DeviceError};
+use crate::integrations::Installer;
 use crate::notify::{
     ATTENTION_COLOR, AlertKind, COMPLETE_COLOR, ERROR_COLOR, Harness, NotifySettings,
 };
@@ -179,6 +180,8 @@ pub struct App {
     notify_settings: NotifySettings,
     notify_hex_inputs: [String; 3],
     notify_hex_errors: [Option<String>; 3],
+    installer: Option<Installer>,
+    harness_detected: [bool; 5],
     logo: ImageHandle,
 }
 
@@ -238,6 +241,39 @@ impl App {
         };
 
         let show_all_devices = !candidates.iter().any(|candidate| candidate.vendor_specific);
+        let installer = match Installer::system() {
+            Ok(installer) => Some(installer),
+            Err(error) => {
+                if notice.is_none() {
+                    notice = Some(
+                        Notice::warning("Harness integrations unavailable")
+                            .with_detail(error.to_string()),
+                    );
+                }
+                None
+            }
+        };
+        let harness_detected =
+            Harness::ALL.map(|harness| installer.as_ref().is_some_and(|i| i.detect(harness)));
+
+        if let Some(installer) = &installer {
+            for harness in Harness::ALL {
+                if notify_settings.harness_enabled(harness)
+                    && installer.detect(harness)
+                    && !installer.is_integrated(harness)
+                    && let Err(error) = installer.install(harness)
+                    && notice.is_none()
+                {
+                    notice = Some(
+                        Notice::warning(format!(
+                            "Could not install {} notifications",
+                            harness.label()
+                        ))
+                        .with_detail(error.to_string()),
+                    );
+                }
+            }
+        }
 
         Self {
             page,
@@ -266,6 +302,8 @@ impl App {
             ],
             notify_hex_errors: [None, None, None],
             notify_settings,
+            installer,
+            harness_detected,
             logo: ImageHandle::from_bytes(&include_bytes!("../assets/logo.png")[..]),
         }
     }
@@ -340,13 +378,147 @@ impl App {
         self.save_notify_settings();
     }
 
-    fn save_notify_settings(&mut self) {
+    fn save_notify_settings_result(&mut self) -> Result<(), String> {
         self.config.set_notify_settings(self.notify_settings);
-        if let Err(error) = self.config.save() {
+        self.config.save().map_err(|error| error.to_string())
+    }
+
+    fn save_notify_settings(&mut self) {
+        if let Err(error) = self.save_notify_settings_result() {
             self.notice = Some(
                 Notice::warning("Notification settings not saved")
                     .with_detail(format!("The configuration could not be written: {error}")),
             );
+        }
+    }
+
+    fn refresh_harness_detection(&mut self) {
+        self.harness_detected =
+            Harness::ALL.map(|harness| self.installer.as_ref().is_some_and(|i| i.detect(harness)));
+    }
+
+    fn set_harness_enabled(&mut self, harness: Harness, enabled: bool) {
+        if enabled {
+            self.enable_harness(harness);
+        } else {
+            self.disable_harness(harness);
+        }
+    }
+
+    fn enable_harness(&mut self, harness: Harness) {
+        let Some(installer) = self.installer.clone() else {
+            self.notice = Some(
+                Notice::error(format!("Could not enable {} notifications", harness.label()))
+                    .with_detail(
+                        "Harness integrations are unavailable because the HuskyNext installation could not be located.",
+                    ),
+            );
+            return;
+        };
+
+        match installer.install(harness) {
+            Ok(path) => {
+                self.notify_settings.set_harness(harness, true);
+                match self.save_notify_settings_result() {
+                    Ok(()) => {
+                        self.refresh_harness_detection();
+                        self.notice = Some(
+                            Notice::success(format!("{} notifications enabled", harness.label()))
+                                .with_detail(format!(
+                                    "HuskyNext installed its integration in {}.",
+                                    path.display()
+                                )),
+                        );
+                    }
+                    Err(error) => {
+                        self.notify_settings.set_harness(harness, false);
+                        let _ = installer.uninstall(harness);
+                        self.notice = Some(
+                            Notice::error(format!(
+                                "Could not enable {} notifications",
+                                harness.label()
+                            ))
+                            .with_detail(format!(
+                                "The configuration could not be written: {error}"
+                            )),
+                        );
+                    }
+                }
+            }
+            Err(error) => {
+                self.notice = Some(
+                    Notice::error(format!(
+                        "Could not enable {} notifications",
+                        harness.label()
+                    ))
+                    .with_detail(error.to_string()),
+                );
+            }
+        }
+    }
+
+    fn disable_harness(&mut self, harness: Harness) {
+        let installer = self.installer.clone();
+        let integration_result = match &installer {
+            Some(installer) => installer
+                .uninstall(harness)
+                .map_err(|error| error.to_string()),
+            None => Err("the HuskyNext installation could not be located".to_string()),
+        };
+
+        self.notify_settings.set_harness(harness, false);
+        match self.save_notify_settings_result() {
+            Ok(()) => {
+                if installer.is_some() {
+                    self.refresh_harness_detection();
+                    match integration_result {
+                        Ok(path) => {
+                            self.notice = Some(
+                                Notice::info(format!("{} notifications disabled", harness.label()))
+                                    .with_detail(format!(
+                                        "Removed the HuskyNext integration from {}.",
+                                        path.display()
+                                    )),
+                            );
+                        }
+                        Err(error) => {
+                            self.notice = Some(
+                                Notice::warning(format!(
+                                    "{} notifications disabled with warnings",
+                                    harness.label()
+                                ))
+                                .with_detail(format!(
+                                    "The harness was disabled, but its integration could not be removed: {error}"
+                                )),
+                            );
+                        }
+                    }
+                } else {
+                    self.notice = Some(
+                        Notice::warning(format!(
+                            "{} notifications disabled with warnings",
+                            harness.label()
+                        ))
+                        .with_detail(
+                            "The harness was disabled, but its integration could not be removed: the HuskyNext installation could not be located.",
+                        ),
+                    );
+                }
+            }
+            Err(error) => {
+                self.notify_settings.set_harness(harness, true);
+                if let Some(installer) = &installer {
+                    let _ = installer.install(harness);
+                    self.refresh_harness_detection();
+                }
+                self.notice = Some(
+                    Notice::error(format!(
+                        "Could not disable {} notifications",
+                        harness.label()
+                    ))
+                    .with_detail(format!("The configuration could not be written: {error}")),
+                );
+            }
         }
     }
 
@@ -668,7 +840,12 @@ impl App {
 
     fn update(&mut self, message: Message) {
         match message {
-            Message::Navigate(page) => self.page = page,
+            Message::Navigate(page) => {
+                if page == Page::Notifications {
+                    self.refresh_harness_detection();
+                }
+                self.page = page;
+            }
             Message::EffectSelected(effect) => {
                 self.state.effect = effect;
                 self.mark_dirty();
@@ -749,8 +926,7 @@ impl App {
                 self.save_notify_settings();
             }
             Message::HarnessToggled(harness, enabled) => {
-                self.notify_settings.set_harness(harness, enabled);
-                self.save_notify_settings();
+                self.set_harness_enabled(harness, enabled);
             }
             Message::NotifyHexChanged(kind, value) => {
                 self.notify_hex_inputs[alert_kind_index(kind)] = value;
@@ -1382,6 +1558,12 @@ impl App {
         let notifications_enabled = self.notify_settings.enabled;
         let mut harness_list = column![].spacing(10);
         for harness in Harness::ALL {
+            let enabled = self.notify_settings.harness_enabled(harness);
+            let detected = self.harness_detected[harness_index(harness)];
+            let can_toggle = notifications_enabled && (detected || enabled);
+            let status = if detected { "Detected" } else { "Not found" };
+            let status_color = if detected { C_MUTED } else { C_WARNING };
+
             harness_list = harness_list.push(
                 row![
                     text(harness.label()).size(14).width(Length::Fill).color(
@@ -1391,13 +1573,14 @@ impl App {
                             C_MUTED
                         }
                     ),
-                    iced::widget::toggler(self.notify_settings.harness_enabled(harness))
-                        .on_toggle_maybe(if notifications_enabled {
-                            Some(move |enabled| Message::HarnessToggled(harness, enabled))
-                        } else {
-                            None
-                        }),
+                    text(status).size(11).color(status_color),
+                    iced::widget::toggler(enabled).on_toggle_maybe(if can_toggle {
+                        Some(move |enabled| Message::HarnessToggled(harness, enabled))
+                    } else {
+                        None
+                    }),
                 ]
+                .spacing(12)
                 .align_y(Alignment::Center),
             );
         }
@@ -1413,11 +1596,17 @@ impl App {
             .any(|harness| self.notify_settings.harness_enabled(*harness))
         {
             harness_list = harness_list.push(
-                text("No harness is enabled yet. Enable at least one to receive alerts.")
+                text("No harness is enabled yet. Enable one to install its integration automatically.")
                     .size(11)
                     .color(C_MUTED),
             );
         }
+
+        harness_list = harness_list.push(
+            text("Enabling a harness detects it and installs its integration automatically; disabling removes it.")
+                .size(11)
+                .color(C_MUTED),
+        );
 
         let harnesses = card(
             column![
@@ -1945,6 +2134,16 @@ fn field<'a>(
     .spacing(4)
     .width(Length::Fill)
     .into()
+}
+
+fn harness_index(harness: Harness) -> usize {
+    match harness {
+        Harness::OpenCode => 0,
+        Harness::Antigravity => 1,
+        Harness::ClaudeCode => 2,
+        Harness::Codex => 3,
+        Harness::Cursor => 4,
+    }
 }
 
 fn alert_kind_index(kind: AlertKind) -> usize {

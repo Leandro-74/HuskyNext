@@ -40,7 +40,8 @@ A interface é construída com iced. As configurações ficam em um pequeno arqu
 - Grave a configuração de forma atômica, com permissões restritas ao usuário.
 - Diagnostique o dispositivo pela linha de comando com `--list` e `--test`.
 - Pisque um alerta no teclado pela linha de comando com `--notify`, para hooks e scripts de harnesses.
-- Habilite ou desabilite os alertas de harnesses e escolha a cor de cada alerta na página Notifications.
+- Habilite ou desabilite os alertas de harnesses na página Notifications; o HuskyNext detecta cada harness, instala sua integração automaticamente e a remove ao desabilitar.
+- Escolha a cor de cada alerta na página Notifications.
 - Conceda acesso com uma regra udev que usa `TAG+="uaccess"` em vez de abrir o dispositivo para todos os usuários.
 
 ## Requisitos
@@ -133,6 +134,7 @@ A configuração fica em `~/.huskynext/config.json`. Para redefini-la, feche o a
 
 - `huskynext`: abre a interface gráfica.
 - `huskynext --list`: lista os dispositivos HID detectados com IDs, interface, Usage Page e path.
+- `huskynext --hook HARNESS EVENT`: manipulador interno usado pelas integrações instaladas dos harnesses para tocar alertas e responder aos payloads dos hooks.
 - `huskynext --notify KIND [--from HARNESS]`: pisca dois alertas rápidos para `complete`, `attention` ou `error` e depois restaura a iluminação salva. A origem opcional do harness é `opencode`, `antigravity`, `claude-code`, `codex` ou `cursor`.
 - `huskynext --test [HEX]`: envia uma cor estática a 100% para o dispositivo salvo. A cor padrão é `8835E9`.
 - `huskynext --version`: mostra a versão.
@@ -140,21 +142,21 @@ A configuração fica em `~/.huskynext/config.json`. Para redefini-la, feche o a
 
 `--test` usa o dispositivo salvo na configuração. Se o dispositivo salvo não for encontrado, o comando falha e não envia a cor para outro dispositivo. Sem dispositivo salvo, ele prefere a controladora Sonix ou Sled e depois o primeiro dispositivo vendor-specific. Uma cor inválida retorna o código de saída 2. Um aviso sobre arquivo de configuração inválido é impresso na saída de erro padrão.
 
-`--notify KIND` pisca duas vezes rapidamente para `complete`, `attention` ou `error` e depois restaura a iluminação salva na configuração. Ele usa a mesma regra de dispositivo salvo do `--test`. As integrações de harnesses passam `--from HARNESS` para que os alertas possam ser habilitados por harness na configuração. Se a interface gráfica estiver aberta e a iluminação mudar durante o alerta, o resultado da interface pode assumir depois que o alerta terminar.
+`--notify KIND` pisca duas vezes rapidamente para `complete`, `attention` ou `error` e depois restaura a iluminação salva na configuração. Ele usa a mesma regra de dispositivo salvo do `--test`. As integrações instaladas chamam `--hook HARNESS EVENT`, que segue as mesmas regras de alerta e usa o caminho absoluto do executável do HuskyNext. Se a interface gráfica estiver aberta e a iluminação mudar durante o alerta, o resultado da interface pode assumir depois que o alerta terminar.
 
-As opções seguem esta prioridade: `--help`, `--version`, `--list`, `--notify`, `--test`.
+As opções seguem esta prioridade: `--help`, `--version`, `--list`, `--hook`, `--notify`, `--test`.
 
 ## Notificações de harnesses
 
-O `--notify` foi feito para ser chamado por hooks de harnesses de agentes. Copie o exemplo do seu harness de [`integrations/`](integrations/) e incorpore-o à configuração do próprio harness. O `huskynext` precisa estar no `PATH`, ou substitua-o pelo caminho absoluto do binário. Os alertas só tocam para harnesses habilitados na página **Notifications**; nenhum harness vem habilitado por padrão.
+Abra a página **Notifications** e habilite um harness. O HuskyNext procura o diretório de configuração do harness (ou o executável dele no `PATH`), instala ou atualiza a integração automaticamente e registra a escolha. Desabilitar o harness remove apenas a integração do HuskyNext e preserva configurações não relacionadas do usuário. Ao iniciar, harnesses habilitados e detectados têm integrações ausentes restauradas automaticamente. Nenhum harness vem habilitado por padrão, e os alertas só tocam para harnesses habilitados.
 
-- **OpenCode**: copie `integrations/opencode/huskynext.ts` para `~/.config/opencode/plugins/` (ou `.opencode/plugins/` em um projeto). Ele alerta na conclusão do turno, na falha de execução, em pedido de permissão e na criação de formulário.
-- **Antigravity**: incorpore `integrations/antigravity/hooks.json` em `~/.gemini/config/hooks.json` (ou `.agents/hooks.json` em um workspace) e substitua o caminho do script. Ele alerta em `ask_question`, em parada limpa e em término `ERROR`.
-- **Claude Code**: incorpore `integrations/claude-code/hooks.json` em `~/.claude/settings.json`. Ele alerta em notificações de permissão ou entrada, no fim do turno e na falha de parada.
-- **Codex**: defina isto no arquivo de usuário `~/.codex/config.toml`: `notify = ["huskynext", "--notify", "complete", "--from", "codex"]`. O Codex atualmente só reporta a conclusão do turno; o argumento JSON que ele anexa é ignorado.
-- **Cursor**: incorpore `integrations/cursor/hooks.json` em `.cursor/hooks.json` ou `~/.cursor/hooks.json` e substitua o caminho do script. Ele alerta no fim do agente e na falha de uso de ferramenta.
+- **OpenCode**: grava `~/.config/opencode/plugins/huskynext.ts`. Ele alerta na conclusão do turno, na falha de execução, em pedido de permissão e na criação de formulário.
+- **Antigravity**: incorpora uma entrada `huskynext` em `~/.gemini/config/hooks.json`. Ele alerta em `ask_question`, em parada limpa e em término `ERROR`.
+- **Claude Code**: incorpora hooks em `~/.claude/settings.json`. Ele alerta em notificações de permissão ou entrada, no fim do turno e na falha de parada.
+- **Codex**: define `notify` em `~/.codex/config.toml`. Um valor `notify` existente é salvo em backup e restaurado ao desabilitar o harness. O Codex atualmente só reporta a conclusão do turno; o argumento JSON que ele anexa é ignorado.
+- **Cursor**: incorpora hooks em `~/.cursor/hooks.json`. Ele alerta no fim do agente e na falha de uso de ferramenta.
 
-Os exemplos de Antigravity e Cursor são scripts shell POSIX. No Windows, execute-os por um shell POSIX como Git Bash ou WSL, ou chame `huskynext --notify KIND` diretamente na configuração de comando do harness.
+Os exemplos em [`integrations/`](integrations/) refletem as entradas instaladas para configurações manuais; quando instalados manualmente, esperam `huskynext` no `PATH`.
 
 ## Estrutura do projeto
 
@@ -165,6 +167,7 @@ HuskyNext-Rust/
 │   ├── color.rs     # conversão entre HSV e RGB
 │   ├── config.rs    # leitura e gravação de ~/.huskynext/config.json
 │   ├── device.rs    # enumeração HID, descoberta, seleção e escrita
+│   ├── integrations.rs  # detecção automática de harnesses, instalação e remoção
 │   ├── lib.rs       # raiz da biblioteca
 │   ├── main.rs      # entrada, linha de comando e diagnóstico
 │   ├── notify.rs    # tipos de alerta e padrões de iluminação
@@ -180,7 +183,7 @@ HuskyNext-Rust/
 │   ├── INDEX.md         # mapa da documentação
 │   ├── PROTOCOL.md      # referência do protocolo HID
 │   └── STATUS.md        # estado de verificação
-├── integrations/     # exemplos de notificação para harnesses
+├── integrations/     # modelos de integração de notificação para harnesses
 ├── Cargo.toml
 ├── Cargo.lock
 ├── CHANGELOG.md

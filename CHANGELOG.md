@@ -13,7 +13,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Windows build-from-source documentation in both READMEs.
 - Keyboard alerts with `huskynext --notify complete|attention|error`, restoring the previous lighting after the pattern.
 - Notifications page to enable or disable harness alerts and choose the color of each alert kind.
+- Automatic harness integration management: enabling a harness detects it and installs or updates its plugin/hooks, disabling removes the managed integration, and startup restores missing integrations for enabled harnesses.
+- `--hook HARNESS EVENT` internal CLI handler used by installed harness integrations to run alerts and answer hook payloads.
 - Documented notification integrations for OpenCode, Antigravity, Claude Code, Codex, and Cursor in `integrations/`.
+
+### Changed
+
+- Harness integration examples now call `huskynext --hook ...` directly instead of relying on POSIX helper scripts, matching the entries installed by the application.
+- Codex `notify` changes preserve and restore an existing user value when the harness is disabled.
 
 ### Fixed
 

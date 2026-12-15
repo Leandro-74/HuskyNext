@@ -3,7 +3,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "/absolute/path/to/integrations/antigravity/notify.sh",
+        "command": "huskynext --hook antigravity stop",
         "timeout": 10
       }
     ],
@@ -13,7 +13,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/absolute/path/to/integrations/antigravity/notify.sh attention",
+            "command": "huskynext --hook antigravity attention",
             "timeout": 10
           }
         ]

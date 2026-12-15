@@ -3,13 +3,13 @@
   "hooks": {
     "stop": [
       {
-        "command": "/absolute/path/to/integrations/cursor/notify.sh complete",
+        "command": "huskynext --hook cursor complete",
         "timeout": 10
       }
     ],
     "postToolUseFailure": [
       {
-        "command": "/absolute/path/to/integrations/cursor/notify.sh error",
+        "command": "huskynext --hook cursor error",
         "timeout": 10
       }
     ]

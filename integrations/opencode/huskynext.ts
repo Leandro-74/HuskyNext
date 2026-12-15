@@ -1,7 +1,9 @@
-// Copy to ~/.config/opencode/plugins/huskynext.ts, or to .opencode/plugins/
-// in a project. Prefer replacing "huskynext" below with the absolute path
-// to the binary: the OpenCode service is long-running and may have started
-// before huskynext was added to PATH.
+// HuskyNext alert plugin for OpenCode.
+// The Notifications page in HuskyNext installs and removes this file
+// automatically. To install manually, copy it to
+// ~/.config/opencode/plugins/huskynext.ts (or .opencode/plugins/ in a
+// project) and ensure "huskynext" is on PATH, or replace it with the
+// absolute path to the binary.
 import { Plugin } from "@opencode/plugin"
 import { execFile } from "node:child_process"
 
@@ -29,7 +31,7 @@ export default Plugin.define({
         })) {
           const kind = ALERTS[event.type]
           if (kind)
-            execFile("huskynext", ["--notify", kind, "--from", "opencode"], () => {})
+            execFile("huskynext", ["--hook", "opencode", kind], () => {})
         }
       } catch {
         // The event stream ended or was aborted during unload.

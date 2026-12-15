@@ -40,7 +40,8 @@ The interface is built with iced. Settings live in a small JSON file, and every 
 - Write the configuration atomically, with owner-only permissions.
 - Diagnose the device from the command line with `--list` and `--test`.
 - Flash a keyboard alert from the command line with `--notify`, for harness hooks and scripts.
-- Enable or disable harness alerts and choose the color of each alert on the Notifications page.
+- Enable or disable harness alerts on the Notifications page; HuskyNext detects each harness, installs its integration automatically, and removes it when disabled.
+- Choose the color of each alert on the Notifications page.
 - Grant access with a udev rule that uses `TAG+="uaccess"` instead of opening the device to every user.
 
 ## Requirements
@@ -133,6 +134,7 @@ The configuration is stored in `~/.huskynext/config.json`. To reset it, close th
 
 - `huskynext`: opens the graphical interface.
 - `huskynext --list`: lists the detected HID devices with their IDs, interface, Usage Page and path.
+- `huskynext --hook HARNESS EVENT`: internal handler used by the installed harness integrations to run alerts and answer hook payloads.
 - `huskynext --notify KIND [--from HARNESS]`: flashes two quick alerts for `complete`, `attention`, or `error`, then restores the saved lighting. The optional harness source is `opencode`, `antigravity`, `claude-code`, `codex`, or `cursor`.
 - `huskynext --test [HEX]`: sends a static color at 100% to the saved device. The default color is `8835E9`.
 - `huskynext --version`: shows the version.
@@ -140,21 +142,21 @@ The configuration is stored in `~/.huskynext/config.json`. To reset it, close th
 
 `--test` uses the device saved in the configuration. If the saved device is not found, the command fails and does not send the color to another device. Without a saved device, it prefers the Sonix or Sled controller, then the first vendor-specific device. An invalid color returns exit code 2. A warning about an invalid configuration file is printed to standard error.
 
-`--notify KIND` flashes twice quickly for `complete`, `attention`, or `error`, then restores the lighting saved in the configuration. It uses the same saved-device rule as `--test`. Harness integrations pass `--from HARNESS` so alerts can be enabled per harness in the configuration. If the graphical interface is open and the lighting changes during the alert, the interface result can take over after the alert ends.
+`--notify KIND` flashes twice quickly for `complete`, `attention`, or `error`, then restores the lighting saved in the configuration. It uses the same saved-device rule as `--test`. Installed integrations call `--hook HARNESS EVENT`, which follows the same alert rules and uses the absolute path to the HuskyNext executable. If the graphical interface is open and the lighting changes during the alert, the interface result can take over after the alert ends.
 
-The options follow this priority: `--help`, `--version`, `--list`, `--notify`, `--test`.
+The options follow this priority: `--help`, `--version`, `--list`, `--hook`, `--notify`, `--test`.
 
 ## Harness notifications
 
-`--notify` is meant to be called by agent harness hooks. Copy the example for your harness from [`integrations/`](integrations/) and merge it into that harness's own configuration. `huskynext` must be on `PATH`, or replace it with the absolute path to the binary. Alerts only play for harnesses enabled on the **Notifications** page; no harness is enabled by default.
+Open the **Notifications** page and enable a harness. HuskyNext looks for the harness configuration directory (or its executable on `PATH`), installs or updates the integration automatically, and records the choice. Disabling the harness removes only the HuskyNext integration and preserves unrelated user settings. At startup, enabled harnesses that are detected have missing integrations restored automatically. No harness is enabled by default, and alerts only play for enabled harnesses.
 
-- **OpenCode**: copy `integrations/opencode/huskynext.ts` to `~/.config/opencode/plugins/` (or `.opencode/plugins/` in a project). It alerts on turn completion, execution failure, permission asked, and form created events.
-- **Antigravity**: merge `integrations/antigravity/hooks.json` into `~/.gemini/config/hooks.json` (or `.agents/hooks.json` in a workspace) and replace the script path. It alerts on `ask_question`, on a clean stop, and on `ERROR` termination.
-- **Claude Code**: merge `integrations/claude-code/hooks.json` into `~/.claude/settings.json`. It alerts on permission or input notifications, on turn stop, and on stop failure.
-- **Codex**: set this in the user-level `~/.codex/config.toml`: `notify = ["huskynext", "--notify", "complete", "--from", "codex"]`. Codex currently reports turn completion only; the JSON argument it appends is ignored.
-- **Cursor**: merge `integrations/cursor/hooks.json` into `.cursor/hooks.json` or `~/.cursor/hooks.json` and replace the script path. It alerts on agent stop and on tool-use failure.
+- **OpenCode**: writes `~/.config/opencode/plugins/huskynext.ts`. It alerts on turn completion, execution failure, permission asked, and form created events.
+- **Antigravity**: merges a `huskynext` entry into `~/.gemini/config/hooks.json`. It alerts on `ask_question`, on a clean stop, and on `ERROR` termination.
+- **Claude Code**: merges hooks into `~/.claude/settings.json`. It alerts on permission or input notifications, on turn stop, and on stop failure.
+- **Codex**: sets `notify` in `~/.codex/config.toml`. An existing `notify` value is backed up and restored when the harness is disabled. Codex currently reports turn completion only; the JSON argument it appends is ignored.
+- **Cursor**: merges hooks into `~/.cursor/hooks.json`. It alerts on agent stop and on tool-use failure.
 
-The Antigravity and Cursor examples are POSIX shell scripts. On Windows, run them through a POSIX shell such as Git Bash or WSL, or call `huskynext --notify KIND` directly from the harness command setting.
+The examples in [`integrations/`](integrations/) mirror the installed entries for manual setups; when installed manually, they expect `huskynext` on `PATH`.
 
 ## Project structure
 
@@ -165,6 +167,7 @@ HuskyNext-Rust/
 │   ├── color.rs     # HSV and RGB conversion
 │   ├── config.rs    # reading and writing ~/.huskynext/config.json
 │   ├── device.rs    # HID enumeration, discovery, selection and writes
+│   ├── integrations.rs  # automatic harness detection, install and removal
 │   ├── lib.rs       # library root
 │   ├── main.rs      # entry point, command line and diagnostics
 │   ├── notify.rs    # alert kinds and lighting patterns
@@ -180,7 +183,7 @@ HuskyNext-Rust/
 │   ├── INDEX.md         # documentation map
 │   ├── PROTOCOL.md      # HID protocol reference
 │   └── STATUS.md        # verification state
-├── integrations/     # harness notification examples
+├── integrations/     # harness notification integration templates
 ├── Cargo.toml
 ├── Cargo.lock
 ├── CHANGELOG.md

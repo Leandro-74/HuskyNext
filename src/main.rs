@@ -1,3 +1,4 @@
+use std::io::{self, Read};
 use std::process::ExitCode;
 
 use huskynext::config;
@@ -20,7 +21,8 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::List) => list_devices(),
-        Ok(Command::Notify { kind, source }) => send_alert(kind, source),
+        Ok(Command::Hook { harness, event }) => run_hook(harness, event),
+        Ok(Command::Notify { kind, source }) => send_alert(kind, source, false),
         Ok(Command::Test(color)) => send_test(color.as_deref().unwrap_or(CONNECTION_TEST_HEX)),
         Ok(Command::Gui) => match huskynext::app::run() {
             Ok(()) => ExitCode::SUCCESS,
@@ -38,10 +40,20 @@ fn main() -> ExitCode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HookEvent {
+    Alert(AlertKind),
+    AntigravityStop,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Command {
     Gui,
     List,
+    Hook {
+        harness: Harness,
+        event: HookEvent,
+    },
     Notify {
         kind: AlertKind,
         source: Option<Harness>,
@@ -62,6 +74,25 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
 
     if args.iter().any(|arg| arg == "--list") {
         return Ok(Command::List);
+    }
+
+    if let Some(index) = args.iter().position(|arg| arg == "--hook") {
+        let Some(raw_harness) = args.get(index + 1).filter(|value| !value.starts_with('-')) else {
+            return Err(
+                "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
+                    .to_string(),
+            );
+        };
+        let harness = Harness::from_name(raw_harness).ok_or_else(|| {
+            format!(
+                "Unknown harness: {raw_harness}. Use opencode, antigravity, claude-code, codex, or cursor."
+            )
+        })?;
+        let Some(raw_event) = args.get(index + 2).filter(|value| !value.starts_with('-')) else {
+            return Err("Missing hook event. Use an alert kind or stop.".to_string());
+        };
+        let event = parse_hook_event(harness, raw_event)?;
+        return Ok(Command::Hook { harness, event });
     }
 
     if let Some(index) = args.iter().position(|arg| arg == "--notify") {
@@ -200,26 +231,109 @@ fn send_test(color: &str) -> ExitCode {
     }
 }
 
-fn send_alert(kind: AlertKind, source: Option<Harness>) -> ExitCode {
+fn parse_hook_event(harness: Harness, raw: &str) -> Result<HookEvent, String> {
+    if harness == Harness::Antigravity {
+        return match raw.trim().to_ascii_lowercase().as_str() {
+            "attention" => Ok(HookEvent::Alert(AlertKind::Attention)),
+            "stop" => Ok(HookEvent::AntigravityStop),
+            _ => Err(format!(
+                "Unknown Antigravity hook event: {raw}. Use attention or stop."
+            )),
+        };
+    }
+
+    let normalized = raw.trim().to_ascii_lowercase();
+    let kind = if harness == Harness::Cursor && normalized == "stop" {
+        Some(AlertKind::Complete)
+    } else {
+        AlertKind::from_name(raw)
+    };
+    kind.map(HookEvent::Alert)
+        .ok_or_else(|| format!("Unknown alert kind: {raw}. Use complete, attention, or error."))
+}
+
+fn read_hook_stdin() -> String {
+    let mut payload = String::new();
+    let _ = io::stdin().read_to_string(&mut payload);
+    payload
+}
+
+fn json_lookup<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    match value {
+        serde_json::Value::Object(map) => map
+            .get(key)
+            .or_else(|| map.values().find_map(|nested| json_lookup(nested, key))),
+        serde_json::Value::Array(items) => items.iter().find_map(|nested| json_lookup(nested, key)),
+        _ => None,
+    }
+}
+
+fn antigravity_stop_kind(payload: &str) -> Option<AlertKind> {
+    let value: serde_json::Value = serde_json::from_str(payload).ok()?;
+    if json_lookup(&value, "terminationReason").and_then(|v| v.as_str()) == Some("ERROR") {
+        Some(AlertKind::Error)
+    } else if json_lookup(&value, "fullyIdle").and_then(|v| v.as_bool()) == Some(true) {
+        Some(AlertKind::Complete)
+    } else {
+        None
+    }
+}
+
+fn run_hook(harness: Harness, event: HookEvent) -> ExitCode {
+    match (harness, event) {
+        (Harness::Antigravity, HookEvent::AntigravityStop) => {
+            let payload = read_hook_stdin();
+            if let Some(kind) = antigravity_stop_kind(&payload) {
+                let _ = send_alert(kind, Some(harness), true);
+            }
+            println!("{{\"decision\":\"stop\"}}");
+        }
+        (Harness::Antigravity, HookEvent::Alert(kind)) => {
+            let _ = read_hook_stdin();
+            let _ = send_alert(kind, Some(harness), true);
+            println!("{{}}");
+        }
+        (Harness::Cursor, HookEvent::Alert(kind)) => {
+            let _ = read_hook_stdin();
+            let _ = send_alert(kind, Some(harness), true);
+            println!("{{}}");
+        }
+        (_, HookEvent::Alert(kind)) => {
+            let _ = send_alert(kind, Some(harness), true);
+        }
+        (_, HookEvent::AntigravityStop) => {}
+    }
+    ExitCode::SUCCESS
+}
+
+fn send_alert(kind: AlertKind, source: Option<Harness>, quiet: bool) -> ExitCode {
     let loaded = config::load();
-    if let Some(warning) = &loaded.warning {
+    if let Some(warning) = &loaded.warning
+        && !quiet
+    {
         eprintln!("{warning}");
     }
 
     let settings = loaded.config.notify_settings();
     if !settings.allows(source) {
-        let reason = match source {
-            Some(harness) if settings.enabled => format!("{harness} notifications are disabled"),
-            _ => "notifications are disabled".to_string(),
-        };
-        println!("Alert {kind} ignored: {reason}.");
+        if !quiet {
+            let reason = match source {
+                Some(harness) if settings.enabled => {
+                    format!("{harness} notifications are disabled")
+                }
+                _ => "notifications are disabled".to_string(),
+            };
+            println!("Alert {kind} ignored: {reason}.");
+        }
         return ExitCode::SUCCESS;
     }
 
     let candidates = match device::discover() {
         Ok(candidates) => candidates,
         Err(error) => {
-            eprintln!("Failed to enumerate devices: {error}");
+            if !quiet {
+                eprintln!("Failed to enumerate devices: {error}");
+            }
             return ExitCode::FAILURE;
         }
     };
@@ -229,10 +343,12 @@ fn send_alert(kind: AlertKind, source: Option<Harness>) -> ExitCode {
     let candidate = match device::select_for_test(&candidates, saved) {
         Ok(candidate) => candidate,
         Err(error) => {
-            eprintln!("{error}");
-            if let Some(hint) = error.user_hint() {
-                eprintln!();
-                eprintln!("{hint}");
+            if !quiet {
+                eprintln!("{error}");
+                if let Some(hint) = error.user_hint() {
+                    eprintln!();
+                    eprintln!("{hint}");
+                }
             }
             return ExitCode::FAILURE;
         }
@@ -243,10 +359,12 @@ fn send_alert(kind: AlertKind, source: Option<Harness>) -> ExitCode {
 
     for step in &pattern {
         if let Err(error) = device::write_to_candidate(candidate, &step.state.report()) {
-            eprintln!("{error}");
-            if let Some(hint) = error.user_hint() {
-                eprintln!();
-                eprintln!("{hint}");
+            if !quiet {
+                eprintln!("{error}");
+                if let Some(hint) = error.user_hint() {
+                    eprintln!();
+                    eprintln!("{hint}");
+                }
             }
             if step.state != base {
                 let _ = device::write_to_candidate(candidate, &base.report());
@@ -258,12 +376,14 @@ fn send_alert(kind: AlertKind, source: Option<Harness>) -> ExitCode {
         }
     }
 
-    println!(
-        "Alert {kind} sent to {} ({}): {} reports, previous lighting restored.",
-        candidate.display_name(),
-        candidate.ids(),
-        pattern.len()
-    );
+    if !quiet {
+        println!(
+            "Alert {kind} sent to {} ({}): {} reports, previous lighting restored.",
+            candidate.display_name(),
+            candidate.ids(),
+            pattern.len()
+        );
+    }
     ExitCode::SUCCESS
 }
 
@@ -274,6 +394,8 @@ fn print_help() {
 Usage:
   huskynext                 Opens the iced graphical interface
   huskynext --list          Lists detected HID devices
+  huskynext --hook HARNESS EVENT
+                            Internal hook handler used by the harness integrations
   huskynext --notify KIND [--from HARNESS]
                             Flashes two quick alerts (complete, attention, error), then restores the previous lighting
   huskynext --test [HEX]    Sends a static color at 100% (default 8835E9)
@@ -447,5 +569,112 @@ mod tests {
             parse_args(&args(&["--test", "00FF88", "--bogus"])),
             Ok(Command::Test(Some("00FF88".to_string())))
         );
+    }
+
+    #[test]
+    fn parse_args_hook_accepts_alert_and_special_events() {
+        assert_eq!(
+            parse_args(&args(&["--hook", "claude-code", "attention"])),
+            Ok(Command::Hook {
+                harness: Harness::ClaudeCode,
+                event: HookEvent::Alert(AlertKind::Attention),
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["--hook", "cursor", "stop"])),
+            Ok(Command::Hook {
+                harness: Harness::Cursor,
+                event: HookEvent::Alert(AlertKind::Complete),
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["--hook", "antigravity", "stop"])),
+            Ok(Command::Hook {
+                harness: Harness::Antigravity,
+                event: HookEvent::AntigravityStop,
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["--hook", "opencode", "error"])),
+            Ok(Command::Hook {
+                harness: Harness::OpenCode,
+                event: HookEvent::Alert(AlertKind::Error),
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&[
+                "--hook",
+                "codex",
+                "complete",
+                "{\"type\":\"agent-turn-complete\"}"
+            ])),
+            Ok(Command::Hook {
+                harness: Harness::Codex,
+                event: HookEvent::Alert(AlertKind::Complete),
+            })
+        );
+    }
+
+    #[test]
+    fn parse_args_hook_rejects_missing_or_unknown_values() {
+        assert_eq!(
+            parse_args(&args(&["--hook"])),
+            Err(
+                "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            parse_args(&args(&["--hook", "claude-code"])),
+            Err("Missing hook event. Use an alert kind or stop.".to_string())
+        );
+        assert_eq!(
+            parse_args(&args(&["--hook", "antigravity", "bogus"])),
+            Err("Unknown Antigravity hook event: bogus. Use attention or stop.".to_string())
+        );
+        assert_eq!(
+            parse_args(&args(&["--hook", "claude-code", "bogus"])),
+            Err("Unknown alert kind: bogus. Use complete, attention, or error.".to_string())
+        );
+    }
+
+    #[test]
+    fn parse_args_hook_wins_over_notify_and_test() {
+        assert_eq!(
+            parse_args(&args(&[
+                "--test", "FF0000", "--notify", "error", "--hook", "codex", "complete"
+            ])),
+            Ok(Command::Hook {
+                harness: Harness::Codex,
+                event: HookEvent::Alert(AlertKind::Complete),
+            })
+        );
+    }
+
+    #[test]
+    fn antigravity_stop_maps_termination_reason_and_idle_state() {
+        assert_eq!(
+            antigravity_stop_kind(r#"{"terminationReason":"ERROR"}"#),
+            Some(AlertKind::Error)
+        );
+        assert_eq!(
+            antigravity_stop_kind(r#"{"terminationReason":"COMPLETED"}"#),
+            None
+        );
+        assert_eq!(
+            antigravity_stop_kind(r#"{"fullyIdle":true}"#),
+            Some(AlertKind::Complete)
+        );
+        assert_eq!(
+            antigravity_stop_kind(r#"{"state":{"terminationReason":"ERROR"}}"#),
+            Some(AlertKind::Error)
+        );
+        assert_eq!(
+            antigravity_stop_kind(r#"{"state":{"fullyIdle":true}}"#),
+            Some(AlertKind::Complete)
+        );
+        assert_eq!(antigravity_stop_kind(r#"{"fullyIdle":false}"#), None);
+        assert_eq!(antigravity_stop_kind("not json"), None);
+        assert_eq!(antigravity_stop_kind(""), None);
     }
 }
