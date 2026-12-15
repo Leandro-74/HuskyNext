@@ -6,33 +6,39 @@ Living state of the project. Rewritten at the end of each session; not an append
 
 - Branch `beta` (from `main` at `69668a1`): keyboard alerts for agent harness events are implemented and unreleased (issues #5 and #6).
 - `huskynext --notify KIND [--from HARNESS]` flashes twice quickly in the configured color for the kind (defaults: green complete, yellow attention, red error), then restores the previous lighting. No harness is enabled by default; the Notifications page toggles the master switch, each harness, and each alert color.
-- Documented integrations in `integrations/` pass `--from <harness>` for OpenCode, Antigravity, Claude Code, Codex, and Cursor.
+- Harness integrations are managed automatically (issue #8, commit `eda506e`):
+  - Enabling a harness on the Notifications page detects its configuration directory or executable, then installs or updates the plugin/hooks using the absolute path to the HuskyNext executable.
+  - Disabling a harness removes only HuskyNext-managed entries and preserves unrelated user settings. A pre-existing Codex `notify` value is backed up under `~/.huskynext/integrations/` and restored on removal.
+  - The Notifications page shows each harness as Detected or Not found. At startup, detected harnesses that are enabled have missing integrations restored.
+  - Installed entries call `huskynext --hook HARNESS EVENT`, which runs alerts quietly and implements the Antigravity/Cursor hook responses without helper scripts.
+- `integrations/` templates now mirror those `--hook` entries for manual setups.
 
 ## Verification
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
 | Linux (Ubuntu CI) | `69668a1` (base) | `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all-targets`, `cargo build --release`, Rust 1.88.0 and stable | Pass |
-| Windows (local, `stable-x86_64-pc-windows-gnu`) | `3e74705` | Same four checks for the settings core (76 tests on Windows); release build repeated at `9164d5f` | Pass |
+| Windows (local, `stable-x86_64-pc-windows-msvc`) | `eda506e` | Same four checks; 95 tests (79 library + 16 binary); release build succeeded | Pass |
 
 Feature-specific verification:
 
-- GUI Notifications page compiles and passes clippy/tests; it is not yet exercised interactively on a desktop session.
-- Antigravity and Cursor scripts were re-run with stubbed payloads and a stub `huskynext` after adding `--from`: logs show `--notify error --from antigravity`, `--notify complete --from antigravity`, `--notify attention --from antigravity`, and `--notify error --from cursor`, with the expected JSON responses.
-- OpenCode plugin syntax re-checked after adding `--from opencode`; Claude Code hooks JSON validated only (upstream-docs based, not run live).
-- CLI smoke test on Windows: `--notify complete --from opencode` exits 0 with an ignored message while OpenCode is disabled by default. A no-source manual attempt reached the HID write with the default candidate (no saved device on this machine) and failed with a WriteFile error; see blockers.
+- Integration unit tests use temporary homes and cover harness detection, OpenCode plugin conflict handling and legacy removal, idempotent Claude/Antigravity/Cursor hook merging and cleanup, Codex `notify` backup/restore, preservation of unrelated configuration, invalid JSON handling, and `is_integrated` tracking.
+- `--hook` argument parsing and Antigravity payload mapping are unit-tested. A Windows CLI smoke test confirmed `--hook antigravity stop` prints `{"decision":"stop"}`, `--hook cursor complete` prints `{}`, and Claude Code/Codex hook invocations exit 0 silently (alerts gated off in the current config).
+- The Notifications page was not exercised interactively on a desktop session, and no live harness configuration was modified during verification (all file operations were sandboxed in tests).
 
 ## Work in progress
 
-- None. This rewrite closes the session for issue #6 on branch `beta`.
+- None.
 
 ## Next steps
 
-- Hardware session (user, a few hours after the beta settings work): save the keyboard on the Connection page, enable a harness on the Notifications page, and run `huskynext --notify complete --from opencode` plus one harness turn end to confirm pattern, timing, and restore on the real device.
+- Push `beta` so CI verifies `eda506e` on Linux and with Rust 1.88.0.
+- Desktop/hardware session: open the Notifications page, confirm OpenCode/Claude Code show as Detected, toggle one on and verify the generated integration, toggle it off and verify removal, then confirm the real keyboard alert and restore with a saved device.
 - Decide when `beta` is ready to merge or open a pull request into `main`.
 
 ## Blockers and gaps
 
-- Real-keyboard behavior of the two-flash patterns is unverified; the manual Windows smoke above failed at the HID write using the default candidate without a saved device, so the hardware session should confirm whether saved-device selection resolves it.
-- Claude Code, Codex, and Cursor integrations remain unverified live (upstream documentation based); Antigravity and OpenCode were verified with stub binaries, not with the real application writing to hardware.
-- Local Windows MSVC toolchain remains unverified on the development machine (no local linker); GNU local runs and Windows CI are the evidence. Arch Linux remains covered only as generic Linux through Ubuntu CI.
+- Live GUI toggle of a real harness and the resulting file changes/removal have not been exercised outside unit tests.
+- Real-keyboard behavior of the two-flash patterns remains unverified.
+- Claude Code, Codex, and Cursor integrations remain unverified with the real applications; OpenCode and Antigravity were verified with stubs, not live event delivery to hardware.
+- Linux and Rust 1.88 verification for `eda506e` is pending CI; local evidence is Windows stable only. Arch Linux remains covered only as generic Linux through Ubuntu CI.
