@@ -19,7 +19,7 @@ HuskyNext is a Rust desktop application that controls the Husky Sled keyboard li
 | `src/integrations.rs` | Harness detection, idempotent installation and removal of plugin/hook configuration, and startup reconciliation of enabled harnesses. |
 | `src/protocol.rs` | Report layout, effects, brightness and speed levels, color encoding, and lighting-state sanitization. |
 | `src/main.rs` | Argument parsing, diagnostics output, `--notify`/`--hook` alert dispatch, and GUI launch. |
-| `src/notify.rs` | Alert kinds (`complete`, `attention`, `error`) and the timed lighting patterns played by `--notify`, always ending by restoring the previous state. |
+| `src/notify.rs` | Alert kinds (`complete`, `attention`, `error`) and the fast, Static-only color pulses played by `--notify`, always ending by restoring the previous state. |
 
 ## Invariants
 

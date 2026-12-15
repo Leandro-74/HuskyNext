@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Keyboard alerts now run only while the lighting effect is Static, change only the color (keeping effect, brightness, and speed), alternate the alert color with the current color instead of going dark between flashes, and use much faster flash timings.
 - Clippy on Windows: cfg-gated Linux mutations no longer trigger unused-mut warnings outside Linux, keeping Linux behavior unchanged.
 
 ## [0.1.0] - 2026-11-23

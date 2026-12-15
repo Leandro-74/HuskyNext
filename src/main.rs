@@ -355,7 +355,12 @@ fn send_alert(kind: AlertKind, source: Option<Harness>, quiet: bool) -> ExitCode
     };
 
     let base = loaded.config.keyboard_state();
-    let pattern = alert_pattern(kind, base, settings);
+    let Some(pattern) = alert_pattern(kind, base, settings) else {
+        if !quiet {
+            println!("Alert {kind} ignored: the lighting effect is not Static.");
+        }
+        return ExitCode::SUCCESS;
+    };
 
     for step in &pattern {
         if let Err(error) = device::write_to_candidate(candidate, &step.state.report()) {
@@ -397,7 +402,7 @@ Usage:
   huskynext --hook HARNESS EVENT
                             Internal hook handler used by the harness integrations
   huskynext --notify KIND [--from HARNESS]
-                            Flashes two quick alerts (complete, attention, error), then restores the previous lighting
+                            Flashes two quick alerts while the effect is Static, then restores the previous lighting
   huskynext --test [HEX]    Sends a static color at 100% (default 8835E9)
   huskynext --version       Shows the version
   huskynext --help          Shows this help

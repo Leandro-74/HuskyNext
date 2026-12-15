@@ -1607,6 +1607,11 @@ impl App {
                 .size(11)
                 .color(C_MUTED),
         );
+        harness_list = harness_list.push(
+            text("Alerts only flash when the lighting effect is Static.")
+                .size(11)
+                .color(C_MUTED),
+        );
 
         let harnesses = card(
             column![

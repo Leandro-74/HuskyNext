@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use crate::protocol::{Effect, KeyboardState, MAX_BRIGHTNESS, Rgb};
+use crate::protocol::{Effect, KeyboardState, Rgb};
 
 pub const COMPLETE_COLOR: Rgb = Rgb::new(0x00, 0xFF, 0x00);
 pub const ATTENTION_COLOR: Rgb = Rgb::new(0xFF, 0xFF, 0x00);
 pub const ERROR_COLOR: Rgb = Rgb::new(0xFF, 0x00, 0x00);
 
-const FLASH_ON: Duration = Duration::from_millis(220);
-const FLASH_OFF: Duration = Duration::from_millis(180);
+const FLASH_ON: Duration = Duration::from_millis(80);
+const FLASH_GAP: Duration = Duration::from_millis(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlertKind {
@@ -195,41 +195,34 @@ pub fn alert_pattern(
     kind: AlertKind,
     base: KeyboardState,
     settings: NotifySettings,
-) -> Vec<AlertStep> {
-    let color = settings.color_for(kind);
-    let on = KeyboardState {
-        effect: Effect::Static,
-        brightness: MAX_BRIGHTNESS,
-        speed: base.speed,
-        color,
-    };
-    let off = KeyboardState {
-        effect: Effect::Off,
-        ..on
+) -> Option<Vec<AlertStep>> {
+    if base.effect != Effect::Static {
+        return None;
+    }
+
+    let flash = KeyboardState {
+        color: settings.color_for(kind),
+        ..base
     };
 
-    vec![
+    Some(vec![
         AlertStep {
-            state: on,
+            state: flash,
             hold: FLASH_ON,
         },
         AlertStep {
-            state: off,
-            hold: FLASH_OFF,
+            state: base,
+            hold: FLASH_GAP,
         },
         AlertStep {
-            state: on,
+            state: flash,
             hold: FLASH_ON,
-        },
-        AlertStep {
-            state: off,
-            hold: FLASH_OFF,
         },
         AlertStep {
             state: base,
             hold: Duration::ZERO,
         },
-    ]
+    ])
 }
 
 #[cfg(test)]
@@ -238,7 +231,7 @@ mod tests {
 
     fn base_state() -> KeyboardState {
         KeyboardState {
-            effect: Effect::Wave,
+            effect: Effect::Static,
             brightness: 2,
             speed: 3,
             color: Rgb::new(0x11, 0x22, 0x33),
@@ -346,36 +339,64 @@ mod tests {
     }
 
     #[test]
-    fn pattern_flashes_twice_in_the_kind_color_and_restores_base() {
+    fn pattern_alternates_base_and_alert_color_without_going_dark() {
         let base = base_state();
         let mut settings = NotifySettings::default();
         settings.set_color(AlertKind::Complete, Rgb::new(0x01, 0x02, 0x03));
 
         for kind in AlertKind::ALL {
-            let pattern = alert_pattern(kind, base, settings);
+            let pattern = alert_pattern(kind, base, settings).unwrap();
             let color = settings.color_for(kind);
+            let flash = KeyboardState { color, ..base };
 
-            assert_eq!(pattern.len(), 5);
-            assert_eq!(pattern.last().unwrap().state, base);
-            assert_eq!(pattern.last().unwrap().hold, Duration::ZERO);
-            for flash in [0, 2] {
-                assert_eq!(pattern[flash].state.effect, Effect::Static);
-                assert_eq!(pattern[flash].state.brightness, MAX_BRIGHTNESS);
-                assert_eq!(pattern[flash].state.color, color);
-                assert!(pattern[flash].hold > Duration::ZERO);
-            }
-            for dark in [1, 3] {
-                assert_eq!(pattern[dark].state.effect, Effect::Off);
-                assert!(pattern[dark].hold > Duration::ZERO);
-            }
+            assert_eq!(pattern.len(), 4);
+            assert_eq!(pattern[0].state, flash);
+            assert_eq!(pattern[1].state, base);
+            assert_eq!(pattern[2].state, flash);
+            assert_eq!(pattern[3].state, base);
+            assert_eq!(pattern[3].hold, Duration::ZERO);
+            assert_eq!(pattern[0].hold, FLASH_ON);
+            assert_eq!(pattern[1].hold, FLASH_GAP);
+            assert_eq!(pattern[2].hold, FLASH_ON);
+            assert!(pattern[0].hold <= Duration::from_millis(100));
+            assert!(pattern[1].hold <= Duration::from_millis(100));
+            assert!(
+                pattern
+                    .iter()
+                    .all(|step| step.state.effect == Effect::Static),
+                "alerts must never switch away from Static"
+            );
+            assert!(
+                pattern
+                    .iter()
+                    .all(|step| step.state.brightness == base.brightness),
+                "alerts must only change the color"
+            );
+            assert!(pattern.iter().all(|step| step.state.speed == base.speed));
         }
+    }
+
+    #[test]
+    fn pattern_is_disabled_unless_effect_is_static() {
+        let settings = NotifySettings::default();
+        for effect in Effect::ALL
+            .into_iter()
+            .filter(|effect| *effect != Effect::Static)
+        {
+            let base = KeyboardState {
+                effect,
+                ..base_state()
+            };
+            assert_eq!(alert_pattern(AlertKind::Complete, base, settings), None);
+        }
+        assert!(alert_pattern(AlertKind::Complete, base_state(), settings).is_some());
     }
 
     #[test]
     fn every_pattern_step_builds_a_valid_report() {
         let settings = NotifySettings::default();
         for kind in AlertKind::ALL {
-            for step in alert_pattern(kind, base_state(), settings) {
+            for step in alert_pattern(kind, base_state(), settings).unwrap() {
                 let report = step.state.report();
                 assert_eq!(report.len(), crate::protocol::REPORT_LEN);
                 assert_eq!(report[0], crate::protocol::REPORT_ID);

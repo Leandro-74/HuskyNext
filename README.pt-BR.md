@@ -135,14 +135,14 @@ A configuração fica em `~/.huskynext/config.json`. Para redefini-la, feche o a
 - `huskynext`: abre a interface gráfica.
 - `huskynext --list`: lista os dispositivos HID detectados com IDs, interface, Usage Page e path.
 - `huskynext --hook HARNESS EVENT`: manipulador interno usado pelas integrações instaladas dos harnesses para tocar alertas e responder aos payloads dos hooks.
-- `huskynext --notify KIND [--from HARNESS]`: pisca dois alertas rápidos para `complete`, `attention` ou `error` e depois restaura a iluminação salva. A origem opcional do harness é `opencode`, `antigravity`, `claude-code`, `codex` ou `cursor`.
+- `huskynext --notify KIND [--from HARNESS]`: pisca dois alertas breves para `complete`, `attention` ou `error` quando o efeito de iluminação é Static, alternando a cor configurada com a cor atual, e depois deixa o estado original restaurado. A origem opcional do harness é `opencode`, `antigravity`, `claude-code`, `codex` ou `cursor`.
 - `huskynext --test [HEX]`: envia uma cor estática a 100% para o dispositivo salvo. A cor padrão é `8835E9`.
 - `huskynext --version`: mostra a versão.
 - `huskynext --help`: mostra o texto de ajuda.
 
 `--test` usa o dispositivo salvo na configuração. Se o dispositivo salvo não for encontrado, o comando falha e não envia a cor para outro dispositivo. Sem dispositivo salvo, ele prefere a controladora Sonix ou Sled e depois o primeiro dispositivo vendor-specific. Uma cor inválida retorna o código de saída 2. Um aviso sobre arquivo de configuração inválido é impresso na saída de erro padrão.
 
-`--notify KIND` pisca duas vezes rapidamente para `complete`, `attention` ou `error` e depois restaura a iluminação salva na configuração. Ele usa a mesma regra de dispositivo salvo do `--test`. As integrações instaladas chamam `--hook HARNESS EVENT`, que segue as mesmas regras de alerta e usa o caminho absoluto do executável do HuskyNext. Se a interface gráfica estiver aberta e a iluminação mudar durante o alerta, o resultado da interface pode assumir depois que o alerta terminar.
+`--notify KIND` pisca duas vezes rapidamente para `complete`, `attention` ou `error` e depois restaura a iluminação salva na configuração. Ele só envia mudanças de cor enquanto o efeito salvo é Static e mantém brilho e velocidade inalterados; em qualquer outro efeito o alerta é ignorado. Entre os piscas ele volta à cor atual em vez de apagar a iluminação. Ele usa a mesma regra de dispositivo salvo do `--test`. As integrações instaladas chamam `--hook HARNESS EVENT`, que segue as mesmas regras de alerta e usa o caminho absoluto do executável do HuskyNext. Se a interface gráfica estiver aberta e a iluminação mudar durante o alerta, o resultado da interface pode assumir depois que o alerta terminar.
 
 As opções seguem esta prioridade: `--help`, `--version`, `--list`, `--hook`, `--notify`, `--test`.
 
