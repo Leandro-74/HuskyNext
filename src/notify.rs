@@ -382,4 +382,59 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn pattern_reports_change_only_variable_bytes_and_restore_the_base_report() {
+        use crate::protocol::{
+            BASE_REPORT, BRIGHT_OFFSET, COLOR_OFFSET_B, COLOR_OFFSET_G, COLOR_OFFSET_R,
+            MODE_OFFSET, SPEED_OFFSET,
+        };
+
+        let bases = [
+            base_state(),
+            KeyboardState::default(),
+            KeyboardState {
+                effect: Effect::Static,
+                brightness: 3,
+                speed: 5,
+                color: Rgb::new(0x00, 0x00, 0xFF),
+            },
+        ];
+        let settings = NotifySettings::default();
+        let variable = [
+            MODE_OFFSET,
+            BRIGHT_OFFSET,
+            SPEED_OFFSET,
+            COLOR_OFFSET_R,
+            COLOR_OFFSET_G,
+            COLOR_OFFSET_B,
+        ];
+
+        for base in bases {
+            let base_report = base.report();
+            for kind in AlertKind::ALL {
+                let pattern = alert_pattern(kind, base, settings);
+                for step in &pattern {
+                    let report = step.state.report();
+                    for (offset, byte) in report.iter().enumerate() {
+                        if !variable.contains(&offset) {
+                            assert_eq!(
+                                *byte, BASE_REPORT[offset],
+                                "offset {offset} must stay constant across alert steps"
+                            );
+                        }
+                    }
+                    assert_eq!(
+                        report[SPEED_OFFSET], base_report[SPEED_OFFSET],
+                        "alert steps must preserve the saved speed byte"
+                    );
+                }
+                assert_eq!(
+                    pattern.last().unwrap().state.report(),
+                    base_report,
+                    "the final alert step must restore the base report byte for byte"
+                );
+            }
+        }
+    }
 }
