@@ -244,11 +244,20 @@ impl App {
         let installer = match Installer::system() {
             Ok(installer) => Some(installer),
             Err(error) => {
-                if notice.is_none() {
-                    notice = Some(
-                        Notice::warning("Harness integrations unavailable")
-                            .with_detail(error.to_string()),
-                    );
+                let error = error.to_string();
+                match &mut notice {
+                    None => {
+                        notice = Some(
+                            Notice::warning("Harness integrations unavailable").with_detail(error),
+                        );
+                    }
+                    Some(existing) => {
+                        let addition = format!("Harness integrations unavailable: {error}");
+                        existing.detail = Some(match existing.detail.take() {
+                            Some(detail) => format!("{detail}; {addition}"),
+                            None => addition,
+                        });
+                    }
                 }
                 None
             }
@@ -386,7 +395,11 @@ impl App {
         let index = alert_kind_index(kind);
         self.notify_hex_inputs[index] = color.to_hex();
         self.notify_hex_errors[index] = None;
-        self.save_notify_settings();
+        if let Err(error) = self.save_notify_settings_result() {
+            // Settings were restored by the transaction; only reset the edited field.
+            self.notify_hex_inputs[index] = self.notify_settings.color_for(kind).to_hex();
+            self.notify_settings_save_failed(error);
+        }
     }
 
     fn save_notify_settings_result(&mut self) -> Result<(), String> {
@@ -404,16 +417,15 @@ impl App {
 
     fn save_notify_settings(&mut self) {
         if let Err(error) = self.save_notify_settings_result() {
-            self.notify_hex_inputs = [
-                self.notify_settings.complete_color.to_hex(),
-                self.notify_settings.attention_color.to_hex(),
-                self.notify_settings.error_color.to_hex(),
-            ];
-            self.notice = Some(
-                Notice::warning("Notification settings not saved")
-                    .with_detail(format!("The configuration could not be written: {error}")),
-            );
+            self.notify_settings_save_failed(error);
         }
+    }
+
+    fn notify_settings_save_failed(&mut self, error: String) {
+        self.notice = Some(
+            Notice::warning("Notification settings not saved")
+                .with_detail(format!("The configuration could not be written: {error}")),
+        );
     }
 
     fn refresh_harness_detection(&mut self) {
