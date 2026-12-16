@@ -32,6 +32,11 @@ fn main() -> ExitCode {
             }
         },
         Err(message) => {
+            if args.iter().any(|arg| arg == "--hook") {
+                // Hook invocations are machine-to-machine: stay silent and
+                // never fail the calling harness on argument errors.
+                return ExitCode::SUCCESS;
+            }
             eprintln!("{message}");
             eprintln!();
             print_help();
@@ -103,21 +108,32 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             format!("Unknown alert kind: {value}. Use complete, attention, or error.")
         })?;
 
-        let source = match args.iter().position(|arg| arg == "--from") {
-            Some(index) => {
-                let Some(raw) = args.get(index + 1).filter(|value| !value.starts_with('-')) else {
-                    return Err(
-                        "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
-                            .to_string(),
-                    );
-                };
-                Some(Harness::from_name(raw).ok_or_else(|| {
-                    format!(
-                        "Unknown harness: {raw}. Use opencode, antigravity, claude-code, codex, or cursor."
-                    )
-                })?)
+        let source = if let Some(index) = args.iter().position(|arg| arg == "--from") {
+            let Some(raw) = args.get(index + 1).filter(|value| !value.starts_with('-')) else {
+                return Err(
+                    "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
+                        .to_string(),
+                );
+            };
+            Some(Harness::from_name(raw).ok_or_else(|| {
+                format!(
+                    "Unknown harness: {raw}. Use opencode, antigravity, claude-code, codex, or cursor."
+                )
+            })?)
+        } else if let Some(raw) = args.iter().find_map(|arg| arg.strip_prefix("--from=")) {
+            if raw.is_empty() {
+                return Err(
+                    "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
+                        .to_string(),
+                );
             }
-            None => None,
+            Some(Harness::from_name(raw).ok_or_else(|| {
+                format!(
+                    "Unknown harness: {raw}. Use opencode, antigravity, claude-code, codex, or cursor."
+                )
+            })?)
+        } else {
+            None
         };
 
         return Ok(Command::Notify { kind, source });
@@ -328,6 +344,14 @@ fn send_alert(kind: AlertKind, source: Option<Harness>, quiet: bool) -> ExitCode
         return ExitCode::SUCCESS;
     }
 
+    let base = loaded.config.keyboard_state();
+    let Some(pattern) = alert_pattern(kind, base, settings) else {
+        if !quiet {
+            println!("Alert {kind} ignored: the lighting effect is not Static.");
+        }
+        return ExitCode::SUCCESS;
+    };
+
     let candidates = match device::discover() {
         Ok(candidates) => candidates,
         Err(error) => {
@@ -354,14 +378,7 @@ fn send_alert(kind: AlertKind, source: Option<Harness>, quiet: bool) -> ExitCode
         }
     };
 
-    let base = loaded.config.keyboard_state();
-    let Some(pattern) = alert_pattern(kind, base, settings) else {
-        if !quiet {
-            println!("Alert {kind} ignored: the lighting effect is not Static.");
-        }
-        return ExitCode::SUCCESS;
-    };
-
+    let mut last_sent: Option<KeyboardState> = None;
     for step in &pattern {
         if let Err(error) = device::write_to_candidate(candidate, &step.state.report()) {
             if !quiet {
@@ -371,11 +388,12 @@ fn send_alert(kind: AlertKind, source: Option<Harness>, quiet: bool) -> ExitCode
                     eprintln!("{hint}");
                 }
             }
-            if step.state != base {
+            if last_sent != Some(base) {
                 let _ = device::write_to_candidate(candidate, &base.report());
             }
             return ExitCode::FAILURE;
         }
+        last_sent = Some(step.state);
         if !step.hold.is_zero() {
             std::thread::sleep(step.hold);
         }
@@ -512,6 +530,13 @@ mod tests {
             Ok(Command::Notify {
                 kind: AlertKind::Error,
                 source: Some(Harness::ClaudeCode),
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["--notify", "complete", "--from=opencode"])),
+            Ok(Command::Notify {
+                kind: AlertKind::Complete,
+                source: Some(Harness::OpenCode),
             })
         );
     }
