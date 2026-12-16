@@ -66,11 +66,11 @@ The decimal values above correspond to `0C45`, `8501` and `0xFF1C`. The interfac
 The configuration module (`src/config.rs`) treats the file as a flat JSON object:
 
 - Missing fields and `null` values fall back to safe defaults.
-- Empty fields are omitted when saving. A configuration with no device and no lighting values is written as `{}`.
+- Empty fields are omitted when saving. A configuration with no device, lighting values, or notification settings is written as `{}`.
 - The file is written atomically and receives `0600` permissions on Linux.
 - Invalid values are sanitized before any send. An unknown effect becomes **Static**, brightness is limited to `0x00`–`0x04` and speed is limited to levels 1–5.
 
-**Forget device** clears `vendor_id`, `product_id`, `interface_number` and `usage_page`, and preserves the lighting state. A new device overwrites all four link fields, even when its interface or Usage Page is absent. After a forget, the file contains only the lighting state.
+**Forget device** clears `vendor_id`, `product_id`, `interface_number` and `usage_page`, and preserves the lighting state. A new device overwrites all four link fields, even when its interface or Usage Page is absent. After a forget, the file contains only the lighting state and any notification settings.
 
 ## 3. Report format
 
@@ -212,7 +212,7 @@ The application flow (`src/app.rs` and `src/device.rs`):
 
 A normal send reuses the cached candidates and does not enumerate the HID bus again. If the path is stale, the application discovers the devices once and retries the send. Permission errors are not treated as stale paths and do not enter this cycle.
 
-The graphical interface applies changes automatically with a timer of 120 ms, which gives about 8 sends per second. The color picker sends only when the mouse is released. The configuration is saved after a pause of about 450 ms without changes, or immediately after a manual apply.
+The graphical interface applies changes automatically with a timer of 120 ms, which gives about 8 sends per second. The color picker sends only when the mouse is released. The configuration is saved after a pause of about 450 ms without changes, or immediately after a manual apply. Notification settings are saved immediately when changed on the Notifications page.
 
 The `--test` command follows a shorter path: it discovers the devices, resolves the target, builds a static report and writes it directly with `write_to_candidate`. It never saves the test color.
 

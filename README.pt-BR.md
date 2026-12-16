@@ -142,13 +142,13 @@ A configuração fica em `~/.huskynext/config.json`. Para redefini-la, feche o a
 
 `--test` usa o dispositivo salvo na configuração. Se o dispositivo salvo não for encontrado, o comando falha e não envia a cor para outro dispositivo. Sem dispositivo salvo, ele prefere a controladora Sonix ou Sled e depois o primeiro dispositivo vendor-specific. Uma cor inválida retorna o código de saída 2. Um aviso sobre arquivo de configuração inválido é impresso na saída de erro padrão.
 
-`--notify KIND` pisca duas vezes rapidamente para `complete`, `attention` ou `error` e depois restaura a iluminação salva na configuração. Ele só envia mudanças de cor enquanto o efeito salvo é Static e mantém brilho e velocidade inalterados; em qualquer outro efeito o alerta é ignorado. Entre os piscas ele volta à cor atual em vez de apagar a iluminação. Ele usa a mesma regra de dispositivo salvo do `--test`. As integrações instaladas chamam `--hook HARNESS EVENT`, que segue as mesmas regras de alerta e usa o caminho absoluto do executável do HuskyNext. Se a interface gráfica estiver aberta e a iluminação mudar durante o alerta, o resultado da interface pode assumir depois que o alerta terminar.
+`--notify KIND` pisca duas vezes rapidamente para `complete`, `attention` ou `error` e depois restaura a iluminação salva na configuração. Ele só envia mudanças de cor enquanto o efeito salvo é Static e mantém brilho e velocidade inalterados; em qualquer outro efeito o alerta é ignorado. Entre os piscas ele volta à cor atual em vez de apagar a iluminação. Ele usa a mesma regra de dispositivo salvo do `--test`. As integrações instaladas chamam `--hook HARNESS EVENT`, que segue as mesmas regras de alerta e usa o caminho absoluto do executável do HuskyNext. Se a interface gráfica estiver aberta e a iluminação mudar durante o alerta, o resultado da interface pode assumir depois que o alerta terminar. Alertas com uma fonte de harness (`--from HARNESS`, ou entradas `--hook` instaladas) só tocam quando as notificações estão habilitadas e esse harness está habilitado na página **Notifications**; um `--notify` simples, sem fonte, depende apenas do interruptor mestre.
 
 As opções seguem esta prioridade: `--help`, `--version`, `--list`, `--hook`, `--notify`, `--test`.
 
 ## Notificações de harnesses
 
-Abra a página **Notifications** e habilite um harness. O HuskyNext procura o diretório de configuração do harness (ou o executável dele no `PATH`), instala ou atualiza a integração automaticamente e registra a escolha. Desabilitar o harness remove apenas a integração do HuskyNext e preserva configurações não relacionadas do usuário. Ao iniciar, harnesses habilitados e detectados têm integrações ausentes restauradas automaticamente. Nenhum harness vem habilitado por padrão, e os alertas só tocam para harnesses habilitados.
+Abra a página **Notifications** e habilite um harness. O HuskyNext procura o diretório de configuração do harness (ou o executável dele no `PATH`), instala ou atualiza a integração automaticamente e registra a escolha. Desabilitar o harness remove apenas a integração do HuskyNext e preserva configurações não relacionadas do usuário. Ao iniciar, harnesses habilitados e detectados têm integrações ausentes restauradas automaticamente. Nenhum harness vem habilitado por padrão. Desligar as notificações nessa página silencia todos os alertas; um alerta com fonte de harness também exige que esse harness esteja habilitado, enquanto um `--notify` simples, sem `--from`, segue apenas o interruptor mestre.
 
 - **OpenCode**: grava `~/.config/opencode/plugins/huskynext.ts`. Ele alerta na conclusão do turno, na falha de execução, em pedido de permissão e na criação de formulário.
 - **Antigravity**: incorpora uma entrada `huskynext` em `~/.gemini/config/hooks.json`. Ele alerta em `ask_question`, em parada limpa e em término `ERROR`.
@@ -156,7 +156,7 @@ Abra a página **Notifications** e habilite um harness. O HuskyNext procura o di
 - **Codex**: define `notify` em `~/.codex/config.toml`. Um valor `notify` existente é salvo em backup e restaurado ao desabilitar o harness. O Codex atualmente só reporta a conclusão do turno; o argumento JSON que ele anexa é ignorado.
 - **Cursor**: incorpora hooks em `~/.cursor/hooks.json`. Ele alerta no fim do agente e na falha de uso de ferramenta.
 
-Os exemplos em [`integrations/`](integrations/) refletem as entradas instaladas para configurações manuais; quando instalados manualmente, esperam `huskynext` no `PATH`.
+Os exemplos em [`integrations/`](integrations/) refletem as entradas instaladas para configurações manuais; quando instalados manualmente, esperam `huskynext` no `PATH`. Configurações manuais também precisam habilitar o harness na página **Notifications**, ou o hook roda, mas o alerta é ignorado silenciosamente.
 
 ## Estrutura do projeto
 
@@ -210,15 +210,15 @@ Alterações marcam o estado como pendente. Um temporizador roda a cada 120 ms, 
 
 Depois da última alteração, a configuração é salva após uma pausa de cerca de 450 ms. Um **Apply** manual envia o estado e salva o arquivo imediatamente.
 
-Se um envio automático falhar, a aplicação automática pausa e a interface mostra o erro. O estado final é enviado quando o usuário clica em **Try again**. A configuração só é salva depois de um envio bem-sucedido.
+Se um envio automático falhar, a aplicação automática pausa e a interface mostra o erro. O estado final é enviado quando o usuário clica em **Try again**. O estado de iluminação só é salvo depois de um envio bem-sucedido; as configurações de notificação são salvas imediatamente quando alteradas.
 
 ### Configuração
 
 O arquivo `~/.huskynext/config.json` é um objeto JSON plano. O aplicativo lê arquivos com campos ausentes e valores antigos. Valores inválidos são saneados antes de qualquer envio: um efeito desconhecido vira **Static**, o brilho é limitado a 0–100% e a velocidade é limitada aos níveis 1–5.
 
-Campos vazios são omitidos ao gravar. Uma configuração sem dispositivo e sem valores de iluminação é gravada como `{}`. O arquivo é gravado de forma atômica e recebe permissões `0600` no Linux.
+Campos vazios são omitidos ao gravar. Uma configuração sem dispositivo, sem valores de iluminação e sem configurações de notificação é gravada como `{}`. O arquivo é gravado de forma atômica e recebe permissões `0600` no Linux.
 
-**Forget device** limpa o vendor ID, o product ID, a interface e a Usage Page. O estado de iluminação é preservado. Um novo dispositivo sobrescreve os quatro campos de vínculo, mesmo quando a interface ou a Usage Page estão ausentes. Depois de **Forget device**, o arquivo contém apenas o estado de iluminação, e a compatibilidade de ida e volta com ferramentas antigas não é garantida.
+**Forget device** limpa o vendor ID, o product ID, a interface e a Usage Page. O estado de iluminação é preservado. Um novo dispositivo sobrescreve os quatro campos de vínculo, mesmo quando a interface ou a Usage Page estão ausentes. Depois de **Forget device**, o arquivo contém apenas o estado de iluminação e as configurações de notificação, e a compatibilidade de ida e volta com ferramentas antigas não é garantida.
 
 ### Protocolo
 
@@ -247,7 +247,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Rode as mesmas verificações localmente antes de enviar alterações. No Linux, a suíte tem 77 testes: 65 na biblioteca e 12 no binário. Os testes cobrem a montagem do relatório, o parsing de cor, a sanitização e a gravação atômica da configuração, o parsing de report descriptors, a seleção de dispositivo com configurações antigas, a detecção de path obsoleto e a validação do relatório.
+Rode as mesmas verificações localmente antes de enviar alterações. No Linux, a suíte tem 98 testes: 82 na biblioteca e 16 no binário (97 no Windows, onde um teste da biblioteca é só Unix). Os testes cobrem a montagem do relatório, o parsing de cor, a sanitização e a gravação atômica da configuração, o parsing de report descriptors, a seleção de dispositivo com configurações antigas, a detecção de path obsoleto, a validação do relatório, o gating de notificações e os padrões de alerta, e a detecção, instalação e remoção de integrações de harnesses em homes temporários.
 
 ## Solução de problemas
 

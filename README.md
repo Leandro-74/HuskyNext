@@ -142,13 +142,13 @@ The configuration is stored in `~/.huskynext/config.json`. To reset it, close th
 
 `--test` uses the device saved in the configuration. If the saved device is not found, the command fails and does not send the color to another device. Without a saved device, it prefers the Sonix or Sled controller, then the first vendor-specific device. An invalid color returns exit code 2. A warning about an invalid configuration file is printed to standard error.
 
-`--notify KIND` flashes twice quickly for `complete`, `attention`, or `error`, then restores the lighting saved in the configuration. It only sends color changes while the saved effect is Static and keeps brightness and speed unchanged; on any other effect the alert is ignored. Between flashes it returns to the current color instead of turning the lighting off. It uses the same saved-device rule as `--test`. Installed integrations call `--hook HARNESS EVENT`, which follows the same alert rules and uses the absolute path to the HuskyNext executable. If the graphical interface is open and the lighting changes during the alert, the interface result can take over after the alert ends.
+`--notify KIND` flashes twice quickly for `complete`, `attention`, or `error`, then restores the lighting saved in the configuration. It only sends color changes while the saved effect is Static and keeps brightness and speed unchanged; on any other effect the alert is ignored. Between flashes it returns to the current color instead of turning the lighting off. It uses the same saved-device rule as `--test`. Installed integrations call `--hook HARNESS EVENT`, which follows the same alert rules and uses the absolute path to the HuskyNext executable. If the graphical interface is open and the lighting changes during the alert, the interface result can take over after the alert ends. Alerts that carry a harness source (`--from HARNESS`, or installed `--hook` entries) only play when notifications are enabled and that harness is enabled on the **Notifications** page; a plain `--notify` without a source only depends on the master switch.
 
 The options follow this priority: `--help`, `--version`, `--list`, `--hook`, `--notify`, `--test`.
 
 ## Harness notifications
 
-Open the **Notifications** page and enable a harness. HuskyNext looks for the harness configuration directory (or its executable on `PATH`), installs or updates the integration automatically, and records the choice. Disabling the harness removes only the HuskyNext integration and preserves unrelated user settings. At startup, enabled harnesses that are detected have missing integrations restored automatically. No harness is enabled by default, and alerts only play for enabled harnesses.
+Open the **Notifications** page and enable a harness. HuskyNext looks for the harness configuration directory (or its executable on `PATH`), installs or updates the integration automatically, and records the choice. Disabling the harness removes only the HuskyNext integration and preserves unrelated user settings. At startup, enabled harnesses that are detected have missing integrations restored automatically. No harness is enabled by default. Turning notifications off on the same page silences every alert; an alert with a harness source also requires that harness to be enabled, while a plain `--notify` without `--from` only follows the master switch.
 
 - **OpenCode**: writes `~/.config/opencode/plugins/huskynext.ts`. It alerts on turn completion, execution failure, permission asked, and form created events.
 - **Antigravity**: merges a `huskynext` entry into `~/.gemini/config/hooks.json`. It alerts on `ask_question`, on a clean stop, and on `ERROR` termination.
@@ -156,7 +156,7 @@ Open the **Notifications** page and enable a harness. HuskyNext looks for the ha
 - **Codex**: sets `notify` in `~/.codex/config.toml`. An existing `notify` value is backed up and restored when the harness is disabled. Codex currently reports turn completion only; the JSON argument it appends is ignored.
 - **Cursor**: merges hooks into `~/.cursor/hooks.json`. It alerts on agent stop and on tool-use failure.
 
-The examples in [`integrations/`](integrations/) mirror the installed entries for manual setups; when installed manually, they expect `huskynext` on `PATH`.
+The examples in [`integrations/`](integrations/) mirror the installed entries for manual setups; when installed manually, they expect `huskynext` on `PATH`. Manual setups must also enable the harness on the **Notifications** page, or the hook runs but the alert is silently ignored.
 
 ## Project structure
 
@@ -210,15 +210,15 @@ Changes mark the state as dirty. A timer runs every 120 ms, which gives about 8 
 
 After the last change, the configuration is saved after a pause of about 450 ms. A manual **Apply** sends the state and saves the file immediately.
 
-If an automatic send fails, the automatic apply pauses and the interface shows the error. The final state is sent when the user clicks **Try again**. The configuration is saved only after a successful send.
+If an automatic send fails, the automatic apply pauses and the interface shows the error. The final state is sent when the user clicks **Try again**. The lighting state is saved only after a successful send; notification settings are saved immediately when they change.
 
 ### Configuration
 
 The file `~/.huskynext/config.json` is a flat JSON object. The application accepts files with missing fields and old values. Invalid values are sanitized before any send: an unknown effect becomes **Static**, brightness is limited to 0–100% and speed is limited to levels 1–5.
 
-Empty fields are omitted when saving. A configuration without a device and without lighting values is saved as `{}`. The file is written atomically and receives `0600` permissions on Linux.
+Empty fields are omitted when saving. A configuration without a device, lighting values, or notification settings is saved as `{}`. The file is written atomically and receives `0600` permissions on Linux.
 
-**Forget device** clears the vendor ID, product ID, interface and Usage Page. The lighting state is preserved. A new device overwrites all four link fields, even when its interface or Usage Page is absent. After **Forget device**, the file contains only the lighting state, and round-trip compatibility with older tools is not guaranteed.
+**Forget device** clears the vendor ID, product ID, interface and Usage Page. The lighting state is preserved. A new device overwrites all four link fields, even when its interface or Usage Page is absent. After **Forget device**, the file contains only the lighting and notification settings, and round-trip compatibility with older tools is not guaranteed.
 
 ### Protocol
 
@@ -247,7 +247,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Run the same checks locally before sending changes. On Linux, the test suite has 77 tests: 65 in the library and 12 in the binary. The tests cover report assembly, color parsing, configuration sanitization and atomic saving, report descriptor parsing, device selection with old configurations, stale path detection and report validation.
+Run the same checks locally before sending changes. On Linux, the test suite has 98 tests: 82 in the library and 16 in the binary (97 on Windows, where one library test is Unix-only). The tests cover report assembly, color parsing, configuration sanitization and atomic saving, report descriptor parsing, device selection with old configurations, stale path detection, report validation, notification gating and alert patterns, and harness integration detection, installation, and removal against temporary homes.
 
 ## Troubleshooting
 

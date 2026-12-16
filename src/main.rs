@@ -402,17 +402,18 @@ Usage:
   huskynext --hook HARNESS EVENT
                             Internal hook handler used by the harness integrations
   huskynext --notify KIND [--from HARNESS]
-                            Flashes two quick alerts while the effect is Static, then restores the previous lighting
+                            Flashes two quick alerts (complete, attention, error) while the effect is Static, then restores the previous lighting
   huskynext --test [HEX]    Sends a static color at 100% (default 8835E9)
   huskynext --version       Shows the version
   huskynext --help          Shows this help
 
 Examples:
-  huskynext --notify complete --from opencode
+  huskynext --notify complete
   huskynext --test 00FF88
   huskynext --list
 
-With --test or --notify, the device saved in ~/.huskynext/config.json is used.
+With --test, --notify, or --hook, the device saved in ~/.huskynext/config.json is used.
+Alerts carrying a harness source only play when that harness is enabled on the Notifications page.
 The configuration and protocol are unofficial and may vary by firmware.",
         version = env!("CARGO_PKG_VERSION")
     );

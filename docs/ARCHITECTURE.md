@@ -16,17 +16,17 @@ HuskyNext is a Rust desktop application that controls the Husky Sled keyboard li
 | `src/color.rs` | HSV/RGB conversion and HEX parsing/formatting. |
 | `src/config.rs` | Reading and writing `~/.huskynext/config.json`, legacy flat-format compatibility, sanitization on load, and atomic writes. |
 | `src/device.rs` | HID enumeration, candidate discovery and selection, stale-path rediscovery, report validation, and writes through `hidapi`. |
-| `src/integrations.rs` | Harness detection, idempotent installation and removal of plugin/hook configuration, and startup reconciliation of enabled harnesses. |
+| `src/integrations.rs` | Harness detection and idempotent installation and removal of plugin/hook configuration. The startup reconciliation loop that reinstalls missing integrations for enabled harnesses lives in `src/app.rs`. |
 | `src/protocol.rs` | Report layout, effects, brightness and speed levels, color encoding, and lighting-state sanitization. |
 | `src/main.rs` | Argument parsing, diagnostics output, `--notify`/`--hook` alert dispatch, and GUI launch. |
-| `src/notify.rs` | Alert kinds (`complete`, `attention`, `error`) and the fast, Static-only color pulses played by `--notify`, always ending by restoring the previous state. |
+| `src/notify.rs` | Alert kinds (`complete`, `attention`, `error`) and the fast, Static-only color pulses played by `--notify` and `--hook`, always ending by restoring the previous state. |
 
 ## Invariants
 
 - Every HID output report carries the complete lighting state (effect, brightness, speed, and RGB) in 64 bytes; the keyboard never replies. See `docs/PROTOCOL.md`.
 - Invalid saved values are sanitized before any send: unknown effects become Static, brightness is clamped to 0–100%, and speed to levels 1–5.
-- When a device is saved, `--test` and normal sends only use that device; if it is missing, the send fails instead of targeting another device.
-- The configuration is written atomically and only saved after a successful send.
+- When a device is saved, `--test`, `--notify`/`--hook` alerts, and normal sends only use that device; if it is missing, the send fails instead of targeting another device.
+- The configuration is written atomically. The lighting state is only saved after a successful send; notification settings are saved immediately when changed.
 - Permission errors surface a udev hint on Linux and never trigger the stale-path rediscovery cycle.
 - Harness integrations only touch HuskyNext-managed entries: uninstalling removes its plugin or hook entries and restores a backed-up Codex `notify` value, leaving unrelated user configuration intact.
 
