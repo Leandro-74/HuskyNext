@@ -355,11 +355,9 @@ mod tests {
             assert_eq!(pattern[2].state, flash);
             assert_eq!(pattern[3].state, base);
             assert_eq!(pattern[3].hold, Duration::ZERO);
-            assert_eq!(pattern[0].hold, FLASH_ON);
-            assert_eq!(pattern[1].hold, FLASH_GAP);
-            assert_eq!(pattern[2].hold, FLASH_ON);
-            assert!(pattern[0].hold <= Duration::from_millis(100));
-            assert!(pattern[1].hold <= Duration::from_millis(100));
+            assert_eq!(pattern[0].hold, Duration::from_millis(80));
+            assert_eq!(pattern[1].hold, Duration::from_millis(60));
+            assert_eq!(pattern[2].hold, Duration::from_millis(80));
             assert!(
                 pattern
                     .iter()
