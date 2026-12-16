@@ -18,13 +18,17 @@ Living state of the project. Rewritten at the end of each session; not an append
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
 | Linux (Ubuntu CI) | `69668a1` (base) | `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all-targets`, `cargo build --release`, Rust 1.88.0 and stable | Pass |
+| Windows (local, `stable-x86_64-pc-windows-gnu`) | `3e74705` | Same four checks for the settings core (76 tests on Windows); release build repeated at `9164d5f` | Pass |
+| Windows (local, `stable-x86_64-pc-windows-msvc`) | `8482595` | Same four checks (77 tests); `--list` smoke test runs (no Husky device attached on that machine) | Pass |
 | Windows (local, `stable-x86_64-pc-windows-msvc`) | `082d608` | Same four checks; 96 tests (80 library + 16 binary); release build succeeded | Pass |
 
 Feature-specific verification:
 
 - Integration unit tests use temporary homes and cover harness detection, OpenCode plugin conflict handling and legacy removal, idempotent Claude/Antigravity/Cursor hook merging and cleanup, Codex `notify` backup/restore, preservation of unrelated configuration, invalid JSON handling, and `is_integrated` tracking.
 - `--hook` argument parsing and Antigravity payload mapping are unit-tested. A Windows CLI smoke test confirmed `--hook antigravity stop` prints `{"decision":"stop"}`, `--hook cursor complete` prints `{}`, and Claude Code/Codex hook invocations exit 0 silently (alerts gated off in the current config).
-- Alert pattern tests cover the Static-only gate, preservation of effect/brightness/speed, the four-step base/alert/base/alert/base sequence with no dark step, and flash timing of 80 ms on / 60 ms gap.
+- Alert pattern tests cover the Static-only gate, preservation of effect/brightness/speed, the four-step alert/base/alert/base sequence with no dark step, and flash timing of 80 ms on / 60 ms gap.
+- A byte-level report-conformance test asserts that every alert step report differs from the base report only at the protocol's variable offsets, preserves the speed byte, and ends with the base report restored byte for byte. It was adapted to the Static-only pattern when the two branches were merged; an earlier offline capture of 45 reports validated the superseded pattern.
+- User-reported hardware test (2026-12-14, Arch Linux): `huskynext --notify` worked on the real keyboard. It ran with then-uncommitted changes that later landed as `082d608`, so it is recorded as user-reported for the basic `--notify` path, pending a retest of the committed code.
 - The Notifications page was not exercised interactively on a desktop session, and no live harness configuration was modified during verification (all file operations were sandboxed in tests).
 
 ## Work in progress
@@ -34,12 +38,13 @@ Feature-specific verification:
 ## Next steps
 
 - Push `beta` so CI verifies the latest commits (`eda506e`, `082d608`) on Linux and with Rust 1.88.0.
-- Desktop/hardware session: open the Notifications page, confirm OpenCode/Claude Code show as Detected, toggle one on and verify the generated integration, toggle it off and verify removal, then confirm the real keyboard alert and restore with a saved device.
+- Desktop/hardware session (at home with the keyboard): open the Notifications page, confirm OpenCode/Claude Code show as Detected, toggle one on and verify the generated integration, toggle it off and verify removal, then confirm the real keyboard alert and restore with a saved device, including whether the 80/60 ms timing feels right.
+- Pre-merge review of `beta` (read-only review subagents hunting bugs and inconsistencies while the full test battery runs) before merging into `main`; non-blocking findings become follow-up issues.
 - Decide when `beta` is ready to merge or open a pull request into `main`.
 
 ## Blockers and gaps
 
 - Live GUI toggle of a real harness and the resulting file changes/removal have not been exercised outside unit tests.
-- Real-keyboard behavior of the faster two-flash color-only pattern remains unverified; confirm the timing feels right on hardware.
+- Real-keyboard behavior of the faster two-flash color-only pattern remains unverified on committed code; the 2026-12-14 Arch run is user-reported for the basic path and ran with then-uncommitted changes. Retest at home and confirm the timing feels right.
 - Claude Code, Codex, and Cursor integrations remain unverified with the real applications; OpenCode and Antigravity were verified with stubs, not live event delivery to hardware.
 - Linux and Rust 1.88 verification for `eda506e` and `082d608` is pending CI; local evidence is Windows stable only. Arch Linux remains covered only as generic Linux through Ubuntu CI.
