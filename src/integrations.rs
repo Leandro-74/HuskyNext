@@ -730,6 +730,7 @@ fn remove_managed_hooks(hooks: &mut Map<String, Value>, predicate: &dyn Fn(&str)
             continue;
         };
         let mut kept = Vec::new();
+        let mut removed_here = false;
         for mut item in std::mem::take(items) {
             let mut remove_item = false;
             if let Value::Object(object) = &mut item {
@@ -738,6 +739,7 @@ fn remove_managed_hooks(hooks: &mut Map<String, Value>, predicate: &dyn Fn(&str)
                     nested.retain(|hook| !hook_command_matches(hook, predicate));
                     if nested.len() != before {
                         changed = true;
+                        removed_here = true;
                         remove_item = nested.is_empty();
                     }
                 } else {
@@ -746,19 +748,19 @@ fn remove_managed_hooks(hooks: &mut Map<String, Value>, predicate: &dyn Fn(&str)
             }
             if remove_item {
                 changed = true;
+                removed_here = true;
             } else {
                 kept.push(item);
             }
         }
         *items = kept;
-        if items.is_empty() {
+        if removed_here && items.is_empty() {
             empty_events.push(event.clone());
         }
     }
 
     for event in empty_events {
         hooks.remove(&event);
-        changed = true;
     }
 
     changed
@@ -777,17 +779,17 @@ fn remove_managed_cursor_entries(
         };
         let before = items.len();
         items.retain(|item| !hook_command_matches(item, predicate));
-        if items.len() != before {
+        let removed_here = items.len() != before;
+        if removed_here {
             changed = true;
         }
-        if items.is_empty() {
+        if removed_here && items.is_empty() {
             empty_events.push(event.clone());
         }
     }
 
     for event in empty_events {
         hooks.remove(&event);
-        changed = true;
     }
 
     changed
@@ -1338,6 +1340,39 @@ mod tests {
             installer.uninstall(harness).unwrap();
         }
         assert!(!home.join(".huskynext").exists());
+        cleanup(&home);
+    }
+
+    #[test]
+    fn install_and_uninstall_preserve_unrelated_empty_hook_arrays() {
+        let home = temp_home("preserve-empty-events");
+        fs::create_dir_all(home.join(".claude")).unwrap();
+        fs::create_dir_all(home.join(".cursor")).unwrap();
+        let claude_path = home.join(".claude/settings.json");
+        fs::write(
+            &claude_path,
+            r#"{"hooks":{"SubagentStop":[],"Notification":[{"matcher":"","hooks":[{"type":"command","command":"echo user"}]}]}}"#,
+        )
+        .unwrap();
+        let cursor_path = home.join(".cursor/hooks.json");
+        fs::write(&cursor_path, r#"{"version":1,"hooks":{"preCompact":[]}}"#).unwrap();
+        let installer = Installer::at(&home, fake_exe());
+
+        installer.install(Harness::ClaudeCode).unwrap();
+        installer.install(Harness::Cursor).unwrap();
+        installer.uninstall(Harness::ClaudeCode).unwrap();
+        installer.uninstall(Harness::Cursor).unwrap();
+
+        let claude: Value =
+            serde_json::from_str(&fs::read_to_string(&claude_path).unwrap()).unwrap();
+        assert_eq!(claude["hooks"]["SubagentStop"], json!([]));
+        assert_eq!(
+            claude["hooks"]["Notification"][0]["hooks"][0]["command"],
+            "echo user"
+        );
+        let cursor: Value =
+            serde_json::from_str(&fs::read_to_string(&cursor_path).unwrap()).unwrap();
+        assert_eq!(cursor["hooks"]["preCompact"], json!([]));
         cleanup(&home);
     }
 }
