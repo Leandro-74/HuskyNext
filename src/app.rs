@@ -21,6 +21,10 @@ use iced::{
 use crate::color::Hsv;
 use crate::config::{self, Config, DeviceConfig};
 use crate::device::{self, DeviceCandidate, DeviceError};
+use crate::integrations::Installer;
+use crate::notify::{
+    ATTENTION_COLOR, AlertKind, COMPLETE_COLOR, ERROR_COLOR, Harness, NotifySettings,
+};
 use crate::protocol::{
     CONNECTION_TEST_COLOR, DEFAULT_SPEED, Effect, KeyboardState, MAX_BRIGHTNESS, MAX_SPEED,
     MIN_SPEED, Rgb, brightness_percent,
@@ -57,6 +61,7 @@ const SAVE_DELAY: Duration = Duration::from_millis(450);
 enum Page {
     Lighting,
     Connection,
+    Notifications,
     About,
 }
 
@@ -145,6 +150,11 @@ enum Message {
     ManualIfaceChanged(String),
     ManualUsageChanged(String),
     ManualConnect,
+    NotifyEnabledChanged(bool),
+    HarnessToggled(Harness, bool),
+    NotifyHexChanged(AlertKind, String),
+    NotifyHexSubmitted(AlertKind),
+    NotifyPresetColor(AlertKind, Rgb),
 }
 
 pub struct App {
@@ -167,6 +177,11 @@ pub struct App {
     manual_pid: String,
     manual_iface: String,
     manual_usage: String,
+    notify_settings: NotifySettings,
+    notify_hex_inputs: [String; 3],
+    notify_hex_errors: [Option<String>; 3],
+    installer: Option<Installer>,
+    harness_detected: [bool; 5],
     logo: ImageHandle,
 }
 
@@ -175,6 +190,7 @@ impl App {
         let loaded = config::load();
         let config = loaded.config;
         let state = config.keyboard_state();
+        let notify_settings = config.notify_settings();
 
         let mut notice = loaded.warning.map(Notice::warning);
         let candidates = match device::discover() {
@@ -225,6 +241,59 @@ impl App {
         };
 
         let show_all_devices = !candidates.iter().any(|candidate| candidate.vendor_specific);
+        let installer = match Installer::system() {
+            Ok(installer) => Some(installer),
+            Err(error) => {
+                let error = error.to_string();
+                match &mut notice {
+                    None => {
+                        notice = Some(
+                            Notice::warning("Harness integrations unavailable").with_detail(error),
+                        );
+                    }
+                    Some(existing) => {
+                        let addition = format!("Harness integrations unavailable: {error}");
+                        existing.detail = Some(match existing.detail.take() {
+                            Some(detail) => format!("{detail}; {addition}"),
+                            None => addition,
+                        });
+                    }
+                }
+                None
+            }
+        };
+        let harness_detected =
+            Harness::ALL.map(|harness| installer.as_ref().is_some_and(|i| i.detect(harness)));
+
+        if let Some(installer) = &installer {
+            for harness in Harness::ALL {
+                if notify_settings.harness_enabled(harness)
+                    && installer.detect(harness)
+                    && !installer.is_integrated(harness)
+                    && let Err(error) = installer.install(harness)
+                {
+                    // Remaining harnesses are still installed; every failure stays visible.
+                    let label = harness.label();
+                    let error = error.to_string();
+                    match &mut notice {
+                        None => {
+                            notice = Some(
+                                Notice::warning(format!("Could not install {label} notifications"))
+                                    .with_detail(error),
+                            );
+                        }
+                        Some(existing) => {
+                            let addition =
+                                format!("Could not install {label} notifications: {error}");
+                            existing.detail = Some(match existing.detail.take() {
+                                Some(detail) => format!("{detail}; {addition}"),
+                                None => addition,
+                            });
+                        }
+                    }
+                }
+            }
+        }
 
         Self {
             page,
@@ -246,6 +315,15 @@ impl App {
             manual_pid,
             manual_iface,
             manual_usage,
+            notify_hex_inputs: [
+                notify_settings.complete_color.to_hex(),
+                notify_settings.attention_color.to_hex(),
+                notify_settings.error_color.to_hex(),
+            ],
+            notify_hex_errors: [None, None, None],
+            notify_settings,
+            installer,
+            harness_detected,
             logo: ImageHandle::from_bytes(&include_bytes!("../assets/logo.png")[..]),
         }
     }
@@ -308,6 +386,189 @@ impl App {
             Err(error) => {
                 self.hex_error = Some(error.to_string());
                 false
+            }
+        }
+    }
+
+    fn set_notify_color(&mut self, kind: AlertKind, color: Rgb) {
+        self.notify_settings.set_color(kind, color);
+        let index = alert_kind_index(kind);
+        self.notify_hex_inputs[index] = color.to_hex();
+        self.notify_hex_errors[index] = None;
+        if let Err(error) = self.save_notify_settings_result() {
+            // Settings were restored by the transaction; only reset the edited field.
+            self.notify_hex_inputs[index] = self.notify_settings.color_for(kind).to_hex();
+            self.notify_settings_save_failed(error);
+        }
+    }
+
+    fn save_notify_settings_result(&mut self) -> Result<(), String> {
+        let previous = self.config.notify_settings();
+        self.config.set_notify_settings(self.notify_settings);
+        match self.config.save() {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                self.config.set_notify_settings(previous);
+                self.notify_settings = previous;
+                Err(error.to_string())
+            }
+        }
+    }
+
+    fn save_notify_settings(&mut self) {
+        if let Err(error) = self.save_notify_settings_result() {
+            self.notify_settings_save_failed(error);
+        }
+    }
+
+    fn notify_settings_save_failed(&mut self, error: String) {
+        self.notice = Some(
+            Notice::warning("Notification settings not saved")
+                .with_detail(format!("The configuration could not be written: {error}")),
+        );
+    }
+
+    fn refresh_harness_detection(&mut self) {
+        self.harness_detected =
+            Harness::ALL.map(|harness| self.installer.as_ref().is_some_and(|i| i.detect(harness)));
+    }
+
+    fn set_harness_enabled(&mut self, harness: Harness, enabled: bool) {
+        if enabled {
+            self.enable_harness(harness);
+        } else {
+            self.disable_harness(harness);
+        }
+    }
+
+    fn enable_harness(&mut self, harness: Harness) {
+        let Some(installer) = self.installer.clone() else {
+            self.notice = Some(
+                Notice::error(format!("Could not enable {} notifications", harness.label()))
+                    .with_detail(
+                        "Harness integrations are unavailable because the HuskyNext installation could not be located.",
+                    ),
+            );
+            return;
+        };
+
+        match installer.install(harness) {
+            Ok(path) => {
+                self.notify_settings.set_harness(harness, true);
+                match self.save_notify_settings_result() {
+                    Ok(()) => {
+                        self.refresh_harness_detection();
+                        self.notice = Some(
+                            Notice::success(format!("{} notifications enabled", harness.label()))
+                                .with_detail(format!(
+                                    "HuskyNext installed its integration in {}.",
+                                    path.display()
+                                )),
+                        );
+                    }
+                    Err(error) => {
+                        self.notify_settings.set_harness(harness, false);
+                        self.config.set_notify_settings(self.notify_settings);
+                        let mut detail = format!("The configuration could not be written: {error}");
+                        if let Err(rollback_error) = installer.uninstall(harness) {
+                            detail.push_str(&format!(
+                                " The integration could not be rolled back: {rollback_error}"
+                            ));
+                        }
+                        self.refresh_harness_detection();
+                        self.notice = Some(
+                            Notice::error(format!(
+                                "Could not enable {} notifications",
+                                harness.label()
+                            ))
+                            .with_detail(detail),
+                        );
+                    }
+                }
+            }
+            Err(error) => {
+                self.refresh_harness_detection();
+                self.notice = Some(
+                    Notice::error(format!(
+                        "Could not enable {} notifications",
+                        harness.label()
+                    ))
+                    .with_detail(error.to_string()),
+                );
+            }
+        }
+    }
+
+    fn disable_harness(&mut self, harness: Harness) {
+        let installer = self.installer.clone();
+        let integration_result = match &installer {
+            Some(installer) => installer
+                .uninstall(harness)
+                .map_err(|error| error.to_string()),
+            None => Err("the HuskyNext installation could not be located".to_string()),
+        };
+
+        self.notify_settings.set_harness(harness, false);
+        match self.save_notify_settings_result() {
+            Ok(()) => {
+                if installer.is_some() {
+                    self.refresh_harness_detection();
+                    match integration_result {
+                        Ok(path) => {
+                            self.notice = Some(
+                                Notice::info(format!("{} notifications disabled", harness.label()))
+                                    .with_detail(format!(
+                                        "Removed the HuskyNext integration from {}.",
+                                        path.display()
+                                    )),
+                            );
+                        }
+                        Err(error) => {
+                            self.notice = Some(
+                                Notice::warning(format!(
+                                    "{} notifications disabled with warnings",
+                                    harness.label()
+                                ))
+                                .with_detail(format!(
+                                    "The harness was disabled, but its integration could not be removed: {error}"
+                                )),
+                            );
+                        }
+                    }
+                } else {
+                    self.notice = Some(
+                        Notice::warning(format!(
+                            "{} notifications disabled with warnings",
+                            harness.label()
+                        ))
+                        .with_detail(
+                            "The harness was disabled, but its integration could not be removed: the HuskyNext installation could not be located.",
+                        ),
+                    );
+                }
+            }
+            Err(error) => {
+                self.notify_settings.set_harness(harness, true);
+                self.config.set_notify_settings(self.notify_settings);
+                let mut detail = format!("The configuration could not be written: {error}");
+                if let Some(installer) = &installer {
+                    // A harness that is no longer detected cannot be reinstalled.
+                    if installer.detect(harness)
+                        && let Err(rollback_error) = installer.install(harness)
+                    {
+                        detail.push_str(&format!(
+                            " The integration could not be rolled back: {rollback_error}"
+                        ));
+                    }
+                    self.refresh_harness_detection();
+                }
+                self.notice = Some(
+                    Notice::error(format!(
+                        "Could not disable {} notifications",
+                        harness.label()
+                    ))
+                    .with_detail(detail),
+                );
             }
         }
     }
@@ -630,7 +891,12 @@ impl App {
 
     fn update(&mut self, message: Message) {
         match message {
-            Message::Navigate(page) => self.page = page,
+            Message::Navigate(page) => {
+                if page == Page::Notifications {
+                    self.refresh_harness_detection();
+                }
+                self.page = page;
+            }
             Message::EffectSelected(effect) => {
                 self.state.effect = effect;
                 self.mark_dirty();
@@ -706,6 +972,27 @@ impl App {
                     },
                 ));
             }
+            Message::NotifyEnabledChanged(enabled) => {
+                self.notify_settings.enabled = enabled;
+                self.save_notify_settings();
+            }
+            Message::HarnessToggled(harness, enabled) => {
+                self.set_harness_enabled(harness, enabled);
+            }
+            Message::NotifyHexChanged(kind, value) => {
+                let index = alert_kind_index(kind);
+                self.notify_hex_inputs[index] = value;
+                self.notify_hex_errors[index] = None;
+            }
+            Message::NotifyHexSubmitted(kind) => {
+                let index = alert_kind_index(kind);
+                let input = self.notify_hex_inputs[index].clone();
+                match Rgb::from_hex(&input) {
+                    Ok(color) => self.set_notify_color(kind, color),
+                    Err(error) => self.notify_hex_errors[index] = Some(error.to_string()),
+                }
+            }
+            Message::NotifyPresetColor(kind, color) => self.set_notify_color(kind, color),
             Message::DismissNotice => self.notice = None,
             Message::Rescan => self.rescan(),
             Message::ShowAllToggled(show_all) => self.show_all_devices = show_all,
@@ -739,6 +1026,7 @@ impl App {
         let content = match self.page {
             Page::Lighting => self.lighting_page(),
             Page::Connection => self.connection_page(),
+            Page::Notifications => self.notifications_page(),
             Page::About => self.about_page(),
         };
 
@@ -799,6 +1087,7 @@ impl App {
         let nav = column![
             nav_button("Lighting", Page::Lighting, self.page),
             nav_button("Connection", Page::Connection, self.page),
+            nav_button("Notifications", Page::Notifications, self.page),
             nav_button("About", Page::About, self.page),
         ]
         .spacing(6);
@@ -1308,6 +1597,148 @@ impl App {
         .into()
     }
 
+    fn notifications_page(&self) -> Element<'_, Message> {
+        let header = self.page_header(
+            "Notifications",
+            "Choose which harnesses can flash an alert, and the color of each alert.",
+        );
+
+        let mut content = column![header].spacing(18);
+        if let Some(notice) = self.notice_view() {
+            content = content.push(notice);
+        }
+
+        let notifications_enabled = self.notify_settings.enabled;
+        let mut harness_list = column![].spacing(10);
+        for harness in Harness::ALL {
+            let enabled = self.notify_settings.harness_enabled(harness);
+            let detected = self.harness_detected[harness_index(harness)];
+            let can_toggle = notifications_enabled && (detected || enabled);
+            let status = if detected { "Detected" } else { "Not found" };
+            let status_color = if detected { C_MUTED } else { C_WARNING };
+
+            harness_list = harness_list.push(
+                row![
+                    text(harness.label()).size(14).width(Length::Fill).color(
+                        if notifications_enabled {
+                            C_TEXT
+                        } else {
+                            C_MUTED
+                        }
+                    ),
+                    text(status).size(11).color(status_color),
+                    iced::widget::toggler(enabled).on_toggle_maybe(if can_toggle {
+                        Some(move |enabled| Message::HarnessToggled(harness, enabled))
+                    } else {
+                        None
+                    }),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            );
+        }
+
+        if !notifications_enabled {
+            harness_list = harness_list.push(
+                text("Enable notifications above to choose harnesses.")
+                    .size(11)
+                    .color(C_MUTED),
+            );
+        } else if !Harness::ALL
+            .iter()
+            .any(|harness| self.notify_settings.harness_enabled(*harness))
+        {
+            harness_list = harness_list.push(
+                text("No harness is enabled yet. Enable one to install its integration automatically.")
+                    .size(11)
+                    .color(C_MUTED),
+            );
+        }
+
+        harness_list = harness_list.push(
+            text("Enabling a harness detects it and installs its integration automatically; disabling removes it.")
+                .size(11)
+                .color(C_MUTED),
+        );
+        harness_list = harness_list.push(
+            text("Alerts only flash when the lighting effect is Static.")
+                .size(11)
+                .color(C_MUTED),
+        );
+
+        let harnesses = card(
+            column![
+                text("Harnesses").size(16).font(bold()),
+                row![
+                    text("Enable notifications").size(14).width(Length::Fill),
+                    iced::widget::toggler(self.notify_settings.enabled)
+                        .on_toggle(Message::NotifyEnabledChanged),
+                ]
+                .align_y(Alignment::Center),
+                harness_list,
+            ]
+            .spacing(12),
+        );
+
+        let presets = [
+            Rgb::WHITE,
+            COMPLETE_COLOR,
+            ATTENTION_COLOR,
+            ERROR_COLOR,
+            Rgb::new(0xFF, 0x57, 0x33),
+            Rgb::new(0x3B, 0x82, 0xF6),
+            Rgb::new(0xA8, 0x55, 0xF7),
+        ];
+
+        let mut color_rows = column![].spacing(14);
+        for kind in AlertKind::ALL {
+            let index = alert_kind_index(kind);
+            let has_error = self.notify_hex_errors[index].is_some();
+            let hint = self.notify_hex_errors[index]
+                .clone()
+                .unwrap_or_else(|| "HEX color".to_string());
+
+            let mut preset_row = row![].spacing(6);
+            for rgb in presets {
+                preset_row = preset_row.push(notify_preset_button(kind, rgb));
+            }
+
+            color_rows = color_rows.push(
+                row![
+                    container("")
+                        .width(Length::Fixed(40.0))
+                        .height(Length::Fixed(40.0))
+                        .style(preview_style(iced_color(
+                            self.notify_settings.color_for(kind)
+                        ))),
+                    column![
+                        text(alert_kind_label(kind)).size(14),
+                        text(hint)
+                            .size(11)
+                            .color(if has_error { C_ERROR } else { C_MUTED }),
+                    ]
+                    .spacing(3)
+                    .width(Length::Fixed(170.0)),
+                    text_input("#RRGGBB", &self.notify_hex_inputs[index])
+                        .on_input(move |value| Message::NotifyHexChanged(kind, value))
+                        .on_submit(Message::NotifyHexSubmitted(kind))
+                        .padding(9)
+                        .size(13)
+                        .width(Length::Fixed(150.0))
+                        .style(input_style(has_error)),
+                    preset_row,
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center),
+            );
+        }
+
+        let colors =
+            card(column![text("Alert colors").size(16).font(bold()), color_rows,].spacing(12));
+
+        content.push(harnesses).push(colors).into()
+    }
+
     fn about_page(&self) -> Element<'_, Message> {
         let header = self.page_header(
             "About",
@@ -1761,6 +2192,43 @@ fn field<'a>(
     .spacing(4)
     .width(Length::Fill)
     .into()
+}
+
+fn harness_index(harness: Harness) -> usize {
+    match harness {
+        Harness::OpenCode => 0,
+        Harness::Antigravity => 1,
+        Harness::ClaudeCode => 2,
+        Harness::Codex => 3,
+        Harness::Cursor => 4,
+    }
+}
+
+fn alert_kind_index(kind: AlertKind) -> usize {
+    match kind {
+        AlertKind::Complete => 0,
+        AlertKind::Attention => 1,
+        AlertKind::Error => 2,
+    }
+}
+
+fn alert_kind_label(kind: AlertKind) -> &'static str {
+    match kind {
+        AlertKind::Complete => "Complete",
+        AlertKind::Attention => "Attention",
+        AlertKind::Error => "Error",
+    }
+}
+
+fn notify_preset_button(kind: AlertKind, rgb: Rgb) -> Element<'static, Message> {
+    let color = iced_color(rgb);
+
+    button("")
+        .width(Length::Fixed(28.0))
+        .height(Length::Fixed(28.0))
+        .style(move |_, _| preset_style(color))
+        .on_press(Message::NotifyPresetColor(kind, rgb))
+        .into()
 }
 
 fn nav_button(label: &'static str, page: Page, current: Page) -> Element<'static, Message> {

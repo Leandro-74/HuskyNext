@@ -39,6 +39,9 @@ A interface é construída com iced. As configurações ficam em um pequeno arqu
 - Leia arquivos de configuração JSON antigos no formato plano e saneie valores inválidos antes de enviar.
 - Grave a configuração de forma atômica, com permissões restritas ao usuário.
 - Diagnostique o dispositivo pela linha de comando com `--list` e `--test`.
+- Pisque um alerta no teclado pela linha de comando com `--notify`, para hooks e scripts de harnesses.
+- Habilite ou desabilite os alertas de harnesses na página Notifications; o HuskyNext detecta cada harness, instala sua integração automaticamente e a remove ao desabilitar.
+- Escolha a cor de cada alerta na página Notifications.
 - Conceda acesso com uma regra udev que usa `TAG+="uaccess"` em vez de abrir o dispositivo para todos os usuários.
 
 ## Requisitos
@@ -114,7 +117,7 @@ Para um ícone de sistema, use `/usr/share/icons/hicolor/512x512/apps/huskynext.
 huskynext
 ```
 
-O aplicativo abre com três páginas: **Lighting**, **Connection** e **About**. A barra lateral mostra o estado atual da conexão.
+O aplicativo abre com quatro páginas: **Lighting**, **Connection**, **Notifications** e **About**. A barra lateral mostra o estado atual da conexão.
 
 ### Primeira execução
 
@@ -131,13 +134,29 @@ A configuração fica em `~/.huskynext/config.json`. Para redefini-la, feche o a
 
 - `huskynext`: abre a interface gráfica.
 - `huskynext --list`: lista os dispositivos HID detectados com IDs, interface, Usage Page e path.
+- `huskynext --hook HARNESS EVENT`: manipulador interno usado pelas integrações instaladas dos harnesses para tocar alertas e responder aos payloads dos hooks.
+- `huskynext --notify KIND [--from HARNESS]`: pisca dois alertas breves para `complete`, `attention` ou `error` quando o efeito de iluminação é Static, alternando a cor configurada com a cor atual, e depois deixa o estado original restaurado. A origem opcional do harness é `opencode`, `antigravity`, `claude-code`, `codex` ou `cursor`.
 - `huskynext --test [HEX]`: envia uma cor estática a 100% para o dispositivo salvo. A cor padrão é `8835E9`.
 - `huskynext --version`: mostra a versão.
 - `huskynext --help`: mostra o texto de ajuda.
 
 `--test` usa o dispositivo salvo na configuração. Se o dispositivo salvo não for encontrado, o comando falha e não envia a cor para outro dispositivo. Sem dispositivo salvo, ele prefere a controladora Sonix ou Sled e depois o primeiro dispositivo vendor-specific. Uma cor inválida retorna o código de saída 2. Um aviso sobre arquivo de configuração inválido é impresso na saída de erro padrão.
 
-As opções seguem esta prioridade: `--help`, `--version`, `--list`, `--test`.
+`--notify KIND` pisca duas vezes rapidamente para `complete`, `attention` ou `error` e depois restaura a iluminação salva na configuração. Ele só envia mudanças de cor enquanto o efeito salvo é Static e mantém brilho e velocidade inalterados; em qualquer outro efeito o alerta é ignorado. Entre os piscas ele volta à cor atual em vez de apagar a iluminação. Ele usa a mesma regra de dispositivo salvo do `--test`. As integrações instaladas chamam `--hook HARNESS EVENT`, que segue as mesmas regras de alerta e usa o caminho absoluto do executável do HuskyNext. Se a interface gráfica estiver aberta e a iluminação mudar durante o alerta, o resultado da interface pode assumir depois que o alerta terminar. Alertas com uma fonte de harness (`--from HARNESS`, ou entradas `--hook` instaladas) só tocam quando as notificações estão habilitadas e esse harness está habilitado na página **Notifications**; um `--notify` simples, sem fonte, depende apenas do interruptor mestre.
+
+As opções seguem esta prioridade: `--help`, `--version`, `--list`, `--hook`, `--notify`, `--test`.
+
+## Notificações de harnesses
+
+Abra a página **Notifications** e habilite um harness. O HuskyNext procura o diretório de configuração do harness (ou o executável dele no `PATH`), instala ou atualiza a integração automaticamente e registra a escolha. Desabilitar o harness remove apenas a integração do HuskyNext e preserva configurações não relacionadas do usuário. Ao iniciar, harnesses habilitados e detectados têm integrações ausentes restauradas automaticamente. Nenhum harness vem habilitado por padrão. Desligar as notificações nessa página silencia todos os alertas; um alerta com fonte de harness também exige que esse harness esteja habilitado, enquanto um `--notify` simples, sem `--from`, segue apenas o interruptor mestre.
+
+- **OpenCode**: grava `~/.config/opencode/plugins/huskynext.ts`. Ele alerta na conclusão do turno, na falha de execução, em pedido de permissão e na criação de formulário.
+- **Antigravity**: incorpora uma entrada `huskynext` em `~/.gemini/config/hooks.json`. Ele alerta em `ask_question`, em parada limpa e em término `ERROR`.
+- **Claude Code**: incorpora hooks em `~/.claude/settings.json`. Ele alerta em notificações de permissão ou entrada, no fim do turno e na falha de parada.
+- **Codex**: define `notify` em `~/.codex/config.toml`. Um valor `notify` existente é salvo em backup e restaurado ao desabilitar o harness. O Codex atualmente só reporta a conclusão do turno; o argumento JSON que ele anexa é ignorado.
+- **Cursor**: incorpora hooks em `~/.cursor/hooks.json`. Ele alerta no fim do agente e na falha de uso de ferramenta.
+
+Os exemplos em [`integrations/`](integrations/) refletem as entradas instaladas para configurações manuais; quando instalados manualmente, esperam `huskynext` no `PATH`. Configurações manuais também precisam habilitar o harness na página **Notifications**, ou o hook roda, mas o alerta é ignorado silenciosamente.
 
 ## Estrutura do projeto
 
@@ -148,8 +167,10 @@ HuskyNext-Rust/
 │   ├── color.rs     # conversão entre HSV e RGB
 │   ├── config.rs    # leitura e gravação de ~/.huskynext/config.json
 │   ├── device.rs    # enumeração HID, descoberta, seleção e escrita
+│   ├── integrations.rs  # detecção automática de harnesses, instalação e remoção
 │   ├── lib.rs       # raiz da biblioteca
 │   ├── main.rs      # entrada, linha de comando e diagnóstico
+│   ├── notify.rs    # tipos de alerta e padrões de iluminação
 │   └── protocol.rs  # efeitos, brilho, velocidade, cor e layout do relatório
 ├── assets/
 │   └── logo.png
@@ -162,6 +183,7 @@ HuskyNext-Rust/
 │   ├── INDEX.md         # mapa da documentação
 │   ├── PROTOCOL.md      # referência do protocolo HID
 │   └── STATUS.md        # estado de verificação
+├── integrations/     # modelos de integração de notificação para harnesses
 ├── Cargo.toml
 ├── Cargo.lock
 ├── CHANGELOG.md
@@ -188,15 +210,15 @@ Alterações marcam o estado como pendente. Um temporizador roda a cada 120 ms, 
 
 Depois da última alteração, a configuração é salva após uma pausa de cerca de 450 ms. Um **Apply** manual envia o estado e salva o arquivo imediatamente.
 
-Se um envio automático falhar, a aplicação automática pausa e a interface mostra o erro. O estado final é enviado quando o usuário clica em **Try again**. A configuração só é salva depois de um envio bem-sucedido.
+Se um envio automático falhar, a aplicação automática pausa e a interface mostra o erro. O estado final é enviado quando o usuário clica em **Try again**. O estado de iluminação só é salvo depois de um envio bem-sucedido; as configurações de notificação são salvas imediatamente quando alteradas.
 
 ### Configuração
 
 O arquivo `~/.huskynext/config.json` é um objeto JSON plano. O aplicativo lê arquivos com campos ausentes e valores antigos. Valores inválidos são saneados antes de qualquer envio: um efeito desconhecido vira **Static**, o brilho é limitado a 0–100% e a velocidade é limitada aos níveis 1–5.
 
-Campos vazios são omitidos ao gravar. Uma configuração sem dispositivo e sem valores de iluminação é gravada como `{}`. O arquivo é gravado de forma atômica e recebe permissões `0600` no Linux.
+Campos vazios são omitidos ao gravar. Uma configuração sem dispositivo, sem valores de iluminação e sem configurações de notificação é gravada como `{}`. O arquivo é gravado de forma atômica e recebe permissões `0600` no Linux.
 
-**Forget device** limpa o vendor ID, o product ID, a interface e a Usage Page. O estado de iluminação é preservado. Um novo dispositivo sobrescreve os quatro campos de vínculo, mesmo quando a interface ou a Usage Page estão ausentes. Depois de **Forget device**, o arquivo contém apenas o estado de iluminação, e a compatibilidade de ida e volta com ferramentas antigas não é garantida.
+**Forget device** limpa o vendor ID, o product ID, a interface e a Usage Page. O estado de iluminação é preservado. Um novo dispositivo sobrescreve os quatro campos de vínculo, mesmo quando a interface ou a Usage Page estão ausentes. Depois de **Forget device**, o arquivo contém apenas o estado de iluminação e as configurações de notificação, e a compatibilidade de ida e volta com ferramentas antigas não é garantida.
 
 ### Protocolo
 
@@ -225,7 +247,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Rode as mesmas verificações localmente antes de enviar alterações. No Linux, a suíte tem 62 testes: 55 na biblioteca e 7 no binário. Os testes cobrem a montagem do relatório, o parsing de cor, a sanitização e a gravação atômica da configuração, o parsing de report descriptors, a seleção de dispositivo com configurações antigas, a detecção de path obsoleto e a validação do relatório.
+Rode as mesmas verificações localmente antes de enviar alterações. A suíte de testes — testes da biblioteca e do binário, alguns só Unix — cobre a montagem do relatório, o parsing de cor, a sanitização e a gravação atômica da configuração, o parsing de report descriptors, a seleção de dispositivo com configurações antigas, a detecção de path obsoleto, a validação do relatório, o gating de notificações e os padrões de alerta, e a detecção, instalação e remoção de integrações de harnesses em homes temporários.
 
 ## Solução de problemas
 

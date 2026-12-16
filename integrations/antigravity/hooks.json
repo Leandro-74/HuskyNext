@@ -1,0 +1,23 @@
+{
+  "huskynext": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "huskynext --hook antigravity stop",
+        "timeout": 10
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "ask_question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "huskynext --hook antigravity attention",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

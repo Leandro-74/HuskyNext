@@ -11,9 +11,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Project instructions (`AGENTS.md`) and a `docs/` documentation structure (`INDEX.md`, `ARCHITECTURE.md`, `STATUS.md`), with the protocol reference moved to `docs/PROTOCOL.md`.
 - Windows CI verification job running the same format, clippy, test, and release build checks as Linux.
 - Windows build-from-source documentation in both READMEs.
+- Keyboard alerts with `huskynext --notify complete|attention|error`, restoring the previous lighting after the pattern.
+- Notifications page with a master switch for all alerts (no harness is enabled by default; disabled alerts are silently ignored), per-harness toggles, and a color choice for each alert kind.
+- Automatic harness integration management: enabling a harness detects it and installs or updates its plugin/hooks, disabling removes the managed integration, and startup restores missing integrations for enabled harnesses.
+- `--hook HARNESS EVENT` internal CLI handler used by installed harness integrations to run alerts and answer hook payloads.
+- Documented notification integrations for OpenCode, Antigravity, Claude Code, and Cursor in `integrations/` (Codex uses the `notify` entry in `~/.codex/config.toml`; see the README).
+
+### Changed
+
+- Harness integration examples call `huskynext --hook ...` directly, matching the entries installed by the application.
+- Codex `notify` changes preserve and restore an existing user value when the harness is disabled.
 
 ### Fixed
 
+- Keyboard alerts now run only while the lighting effect is Static, change only the color (keeping effect, brightness, and speed), alternate the alert color with the current color instead of going dark between flashes, and use much faster flash timings.
 - Clippy on Windows: cfg-gated Linux mutations no longer trigger unused-mut warnings outside Linux, keeping Linux behavior unchanged.
 
 ## [0.1.0] - 2026-11-23

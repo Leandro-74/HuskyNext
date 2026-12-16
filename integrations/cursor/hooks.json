@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "hooks": {
+    "stop": [
+      {
+        "command": "huskynext --hook cursor complete",
+        "timeout": 10
+      }
+    ],
+    "postToolUseFailure": [
+      {
+        "command": "huskynext --hook cursor error",
+        "timeout": 10
+      }
+    ]
+  }
+}
