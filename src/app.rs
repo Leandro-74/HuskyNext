@@ -263,14 +263,25 @@ impl App {
                     && !installer.is_integrated(harness)
                     && let Err(error) = installer.install(harness)
                 {
-                    // The first error wins; remaining harnesses are still installed.
-                    notice.get_or_insert_with(|| {
-                        Notice::warning(format!(
-                            "Could not install {} notifications",
-                            harness.label()
-                        ))
-                        .with_detail(error.to_string())
-                    });
+                    // Remaining harnesses are still installed; every failure stays visible.
+                    let label = harness.label();
+                    let error = error.to_string();
+                    match &mut notice {
+                        None => {
+                            notice = Some(
+                                Notice::warning(format!("Could not install {label} notifications"))
+                                    .with_detail(error),
+                            );
+                        }
+                        Some(existing) => {
+                            let addition =
+                                format!("Could not install {label} notifications: {error}");
+                            existing.detail = Some(match existing.detail.take() {
+                                Some(detail) => format!("{detail}; {addition}"),
+                                None => addition,
+                            });
+                        }
+                    }
                 }
             }
         }
@@ -379,12 +390,25 @@ impl App {
     }
 
     fn save_notify_settings_result(&mut self) -> Result<(), String> {
+        let previous = self.config.notify_settings();
         self.config.set_notify_settings(self.notify_settings);
-        self.config.save().map_err(|error| error.to_string())
+        match self.config.save() {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                self.config.set_notify_settings(previous);
+                self.notify_settings = previous;
+                Err(error.to_string())
+            }
+        }
     }
 
     fn save_notify_settings(&mut self) {
         if let Err(error) = self.save_notify_settings_result() {
+            self.notify_hex_inputs = [
+                self.notify_settings.complete_color.to_hex(),
+                self.notify_settings.attention_color.to_hex(),
+                self.notify_settings.error_color.to_hex(),
+            ];
             self.notice = Some(
                 Notice::warning("Notification settings not saved")
                     .with_detail(format!("The configuration could not be written: {error}")),
@@ -516,7 +540,10 @@ impl App {
                 self.config.set_notify_settings(self.notify_settings);
                 let mut detail = format!("The configuration could not be written: {error}");
                 if let Some(installer) = &installer {
-                    if let Err(rollback_error) = installer.install(harness) {
+                    // A harness that is no longer detected cannot be reinstalled.
+                    if installer.detect(harness)
+                        && let Err(rollback_error) = installer.install(harness)
+                    {
                         detail.push_str(&format!(
                             " The integration could not be rolled back: {rollback_error}"
                         ));
