@@ -501,18 +501,23 @@ impl Installer {
             .get("notify")
             .is_some_and(is_codex_managed_notify);
         if current_is_ours {
-            if let Some(snippet) = self.read_codex_backup()? {
-                let restored =
-                    parse_toml_document(&backup_path, Some(&format!("notify = {snippet}\n")))?;
-                let item = restored.as_table().get("notify").cloned().ok_or_else(|| {
-                    IntegrationError::Structure {
-                        path: backup_path.clone(),
-                        message: "missing notify backup".to_string(),
-                    }
-                })?;
-                doc.as_table_mut().insert("notify", item);
-            } else {
-                doc.as_table_mut().remove("notify");
+            // An unreadable or corrupt backup must not strand our hook in
+            // place: fall back to removing `notify` and dropping the backup.
+            let restored_item = self
+                .read_codex_backup()
+                .ok()
+                .flatten()
+                .and_then(|snippet| {
+                    parse_toml_document(&backup_path, Some(&format!("notify = {snippet}\n"))).ok()
+                })
+                .and_then(|restored| restored.as_table().get("notify").cloned());
+            match restored_item {
+                Some(item) => {
+                    doc.as_table_mut().insert("notify", item);
+                }
+                None => {
+                    doc.as_table_mut().remove("notify");
+                }
             }
             write_file(&path, &toml_text(&doc))?;
             remove_file_if_exists(&backup_path)?;
@@ -1418,6 +1423,34 @@ mod tests {
                 serde_json::from_str(&fs::read_to_string(&hooks_path).unwrap()).unwrap();
             assert!(root.get("huskynext").is_none());
         }
+        cleanup(&home);
+    }
+
+    #[test]
+    fn codex_uninstall_removes_our_hook_when_the_backup_is_corrupt() {
+        let home = temp_home("codex-corrupt-backup");
+        let codex_dir = home.join(".codex");
+        fs::create_dir_all(&codex_dir).unwrap();
+        let config_path = codex_dir.join("config.toml");
+        fs::write(
+            &config_path,
+            "notify = [\"/opt/huskynext/bin/huskynext\", \"--hook\", \"codex\", \"complete\"]\n",
+        )
+        .unwrap();
+        let backup_path = home.join(".huskynext/integrations/codex-notify-backup.json");
+        fs::create_dir_all(backup_path.parent().unwrap()).unwrap();
+        fs::write(&backup_path, "{not json").unwrap();
+        let installer = Installer::at(&home, fake_exe());
+
+        installer.uninstall(Harness::Codex).unwrap();
+
+        let doc = parse_toml_document(
+            &config_path,
+            Some(&fs::read_to_string(&config_path).unwrap()),
+        )
+        .unwrap();
+        assert!(doc.as_table().get("notify").is_none());
+        assert!(!backup_path.exists());
         cleanup(&home);
     }
 }
