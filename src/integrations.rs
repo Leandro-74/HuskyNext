@@ -54,21 +54,28 @@ pub enum IntegrationError {
 #[derive(Debug, Clone)]
 pub struct Installer {
     home: PathBuf,
+    config_root: PathBuf,
+    claude_home: PathBuf,
+    codex_home: PathBuf,
     exe: PathBuf,
     search_path: Vec<PathBuf>,
 }
 
 impl Installer {
     pub fn system() -> Result<Self, IntegrationError> {
-        let home = BaseDirs::new()
-            .map(|dirs| dirs.home_dir().to_path_buf())
-            .ok_or(IntegrationError::NoHome)?;
+        let Some(dirs) = BaseDirs::new() else {
+            return Err(IntegrationError::NoHome);
+        };
+        let home = dirs.home_dir().to_path_buf();
         let exe = std::env::current_exe()
             .map_err(|error| IntegrationError::NoExecutable(error.to_string()))?;
         let search_path = std::env::var_os("PATH")
             .map(|paths| std::env::split_paths(&paths).collect())
             .unwrap_or_default();
         Ok(Self {
+            config_root: env_path("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config")),
+            claude_home: env_path("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.join(".claude")),
+            codex_home: env_path("CODEX_HOME").unwrap_or_else(|| home.join(".codex")),
             home,
             exe,
             search_path,
@@ -76,8 +83,12 @@ impl Installer {
     }
 
     pub fn at(home: impl Into<PathBuf>, exe: impl Into<PathBuf>) -> Self {
+        let home = home.into();
         Self {
-            home: home.into(),
+            config_root: home.join(".config"),
+            claude_home: home.join(".claude"),
+            codex_home: home.join(".codex"),
+            home,
             exe: exe.into(),
             search_path: Vec::new(),
         }
@@ -225,7 +236,7 @@ impl Installer {
     }
 
     fn opencode_dir(&self) -> PathBuf {
-        self.home.join(".config").join("opencode")
+        self.config_root.join("opencode")
     }
 
     fn opencode_plugin_path(&self) -> PathBuf {
@@ -233,7 +244,7 @@ impl Installer {
     }
 
     fn claude_dir(&self) -> PathBuf {
-        self.home.join(".claude")
+        self.claude_home.clone()
     }
 
     fn claude_settings_path(&self) -> PathBuf {
@@ -249,7 +260,7 @@ impl Installer {
     }
 
     fn codex_dir(&self) -> PathBuf {
-        self.home.join(".codex")
+        self.codex_home.clone()
     }
 
     fn codex_config_path(&self) -> PathBuf {
@@ -849,6 +860,12 @@ fn quote_executable(path: &Path) -> String {
 #[cfg(not(windows))]
 fn quote_executable(path: &Path) -> String {
     format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+}
+
+fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }
 
 fn read_optional(path: &Path) -> Result<Option<String>, IntegrationError> {
@@ -1451,6 +1468,35 @@ mod tests {
         .unwrap();
         assert!(doc.as_table().get("notify").is_none());
         assert!(!backup_path.exists());
+        cleanup(&home);
+    }
+
+    #[test]
+    fn harness_directories_honor_config_locations() {
+        let home = temp_home("custom-dirs");
+        let mut installer = Installer::at(&home, fake_exe());
+        installer.config_root = home.join("xdg");
+        installer.codex_home = home.join("codex-home");
+        installer.claude_home = home.join("claude-home");
+        fs::create_dir_all(home.join("xdg/opencode")).unwrap();
+        fs::create_dir_all(home.join("codex-home")).unwrap();
+        fs::create_dir_all(home.join("claude-home")).unwrap();
+
+        assert!(installer.detect(Harness::OpenCode));
+        assert!(installer.detect(Harness::Codex));
+        assert!(installer.detect(Harness::ClaudeCode));
+        assert_eq!(
+            installer.opencode_plugin_path(),
+            home.join("xdg/opencode/plugins/huskynext.ts")
+        );
+        assert_eq!(
+            installer.codex_config_path(),
+            home.join("codex-home/config.toml")
+        );
+        assert_eq!(
+            installer.claude_settings_path(),
+            home.join("claude-home/settings.json")
+        );
         cleanup(&home);
     }
 }
