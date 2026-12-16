@@ -32,7 +32,7 @@ fn main() -> ExitCode {
             }
         },
         Err(message) => {
-            if args.iter().any(|arg| arg == "--hook") {
+            if args.first().is_some_and(|arg| arg == "--hook") {
                 // Hook invocations are machine-to-machine: stay silent and
                 // never fail the calling harness on argument errors.
                 return ExitCode::SUCCESS;
@@ -108,32 +108,38 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             format!("Unknown alert kind: {value}. Use complete, attention, or error.")
         })?;
 
-        let source = if let Some(index) = args.iter().position(|arg| arg == "--from") {
-            let Some(raw) = args.get(index + 1).filter(|value| !value.starts_with('-')) else {
-                return Err(
-                    "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
-                        .to_string(),
-                );
-            };
-            Some(Harness::from_name(raw).ok_or_else(|| {
-                format!(
-                    "Unknown harness: {raw}. Use opencode, antigravity, claude-code, codex, or cursor."
-                )
-            })?)
-        } else if let Some(raw) = args.iter().find_map(|arg| arg.strip_prefix("--from=")) {
-            if raw.is_empty() {
-                return Err(
-                    "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
-                        .to_string(),
-                );
+        let from_index = args
+            .iter()
+            .position(|arg| arg == "--from" || arg.starts_with("--from="));
+        let source = match from_index {
+            Some(index) if args[index] == "--from" => {
+                let Some(raw) = args.get(index + 1).filter(|value| !value.starts_with('-')) else {
+                    return Err(
+                        "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
+                            .to_string(),
+                    );
+                };
+                Some(Harness::from_name(raw).ok_or_else(|| {
+                    format!(
+                        "Unknown harness: {raw}. Use opencode, antigravity, claude-code, codex, or cursor."
+                    )
+                })?)
             }
-            Some(Harness::from_name(raw).ok_or_else(|| {
-                format!(
-                    "Unknown harness: {raw}. Use opencode, antigravity, claude-code, codex, or cursor."
-                )
-            })?)
-        } else {
-            None
+            Some(index) => {
+                let raw = args[index].strip_prefix("--from=").unwrap_or_default();
+                if raw.is_empty() {
+                    return Err(
+                        "Missing harness. Use opencode, antigravity, claude-code, codex, or cursor."
+                            .to_string(),
+                    );
+                }
+                Some(Harness::from_name(raw).ok_or_else(|| {
+                    format!(
+                        "Unknown harness: {raw}. Use opencode, antigravity, claude-code, codex, or cursor."
+                    )
+                })?)
+            }
+            None => None,
         };
 
         return Ok(Command::Notify { kind, source });
@@ -534,6 +540,19 @@ mod tests {
         );
         assert_eq!(
             parse_args(&args(&["--notify", "complete", "--from=opencode"])),
+            Ok(Command::Notify {
+                kind: AlertKind::Complete,
+                source: Some(Harness::OpenCode),
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&[
+                "--notify",
+                "complete",
+                "--from=opencode",
+                "--from",
+                "cursor"
+            ])),
             Ok(Command::Notify {
                 kind: AlertKind::Complete,
                 source: Some(Harness::OpenCode),
