@@ -144,7 +144,10 @@ impl Installer {
                 let Some(existing) = read_optional(&path)? else {
                     return Ok(false);
                 };
-                Ok(existing == self.opencode_plugin_content()?)
+                // A managed plugin counts as integrated even when edited by
+                // hand: startup restoration must not silently overwrite user
+                // changes. Re-enabling the harness in the GUI reinstalls it.
+                Ok(is_managed_opencode_plugin(&existing))
             }
             Harness::Antigravity => {
                 let path = self.antigravity_hooks_path();
@@ -1497,6 +1500,22 @@ mod tests {
             installer.claude_settings_path(),
             home.join("claude-home/settings.json")
         );
+        cleanup(&home);
+    }
+
+    #[test]
+    fn modified_managed_opencode_plugin_counts_as_integrated() {
+        let home = temp_home("opencode-modified");
+        let plugin_path = home.join(".config/opencode/plugins/huskynext.ts");
+        fs::create_dir_all(plugin_path.parent().unwrap()).unwrap();
+        let installer = Installer::at(&home, fake_exe());
+        installer.install(Harness::OpenCode).unwrap();
+
+        let mut content = fs::read_to_string(&plugin_path).unwrap();
+        content.push_str("\n// user tweak\n");
+        fs::write(&plugin_path, &content).unwrap();
+
+        assert!(installer.is_integrated(Harness::OpenCode));
         cleanup(&home);
     }
 }
