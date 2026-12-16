@@ -604,11 +604,49 @@ impl Installer {
     }
 }
 
+fn collect_hook_commands(value: &Value, commands: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            if let Some(Value::String(command)) = map.get("command") {
+                commands.push(command.clone());
+            }
+            for child in map.values() {
+                collect_hook_commands(child, commands);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                collect_hook_commands(item, commands);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn is_managed_antigravity_command(command: &str) -> bool {
+    let tokens: Vec<&str> = command.split_whitespace().collect();
+    let has_pair = |flag: &str, harness: &str| {
+        tokens
+            .windows(2)
+            .any(|pair| pair[0] == flag && pair[1] == harness)
+    };
+    let normalized = command.replace('\\', "/");
+    has_pair("--hook", "antigravity")
+        || has_pair("--from", "antigravity")
+        || tokens.contains(&"--from=antigravity")
+        || normalized.split_whitespace().any(|token| {
+            token
+                .trim_matches(['"', '\''])
+                .ends_with("antigravity/notify.sh")
+        })
+}
+
 fn is_managed_antigravity_group(value: &Value) -> bool {
-    let text = value.to_string();
-    text.contains("--hook antigravity")
-        || text.contains("--from antigravity")
-        || text.contains("antigravity/notify.sh")
+    let mut commands = Vec::new();
+    collect_hook_commands(value, &mut commands);
+    commands
+        .iter()
+        .any(|command| is_managed_antigravity_command(command))
 }
 
 fn is_managed_opencode_plugin(content: &str) -> bool {
@@ -1469,6 +1507,34 @@ mod tests {
         fs::write(
             &hooks_path,
             r#"{"huskynext":{"Stop":[{"type":"command","command":"huskynext --notify complete --from antigravity"}]}}"#,
+        )
+        .unwrap();
+        installer.uninstall(Harness::Antigravity).unwrap();
+        if hooks_path.exists() {
+            let root: Value =
+                serde_json::from_str(&fs::read_to_string(&hooks_path).unwrap()).unwrap();
+            assert!(root.get("huskynext").is_none());
+        }
+        cleanup(&home);
+    }
+
+    #[test]
+    fn antigravity_managed_detection_uses_command_tokens() {
+        let home = temp_home("antigravity-tokens");
+        let hooks_dir = home.join(".gemini/config");
+        fs::create_dir_all(&hooks_dir).unwrap();
+        let hooks_path = hooks_dir.join("hooks.json");
+        let foreign = r#"{"huskynext":{"Stop":[{"type":"command","command":"my-wrapper --hook antigravity-custom"}]}}"#;
+        fs::write(&hooks_path, foreign).unwrap();
+        let installer = Installer::at(&home, fake_exe());
+
+        assert!(installer.install(Harness::Antigravity).is_err());
+        installer.uninstall(Harness::Antigravity).unwrap();
+        assert_eq!(fs::read_to_string(&hooks_path).unwrap(), foreign);
+
+        fs::write(
+            &hooks_path,
+            r#"{"huskynext":{"Stop":[{"type":"command","command":"C:\\tools\\integrations\\antigravity\\notify.sh"}]}}"#,
         )
         .unwrap();
         installer.uninstall(Harness::Antigravity).unwrap();
