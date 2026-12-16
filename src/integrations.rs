@@ -329,6 +329,15 @@ impl Installer {
             && is_managed_opencode_plugin(&existing)
         {
             remove_file_if_exists(&path)?;
+            // A plugin installed through a symlink leaves the (now
+            // dangling) link behind; remove it so the plugins directory
+            // can go away too.
+            if fs::symlink_metadata(&path)
+                .map(|metadata| metadata.file_type().is_symlink())
+                .unwrap_or(false)
+            {
+                let _ = fs::remove_file(&path);
+            }
             if let Some(parent) = path.parent() {
                 let _ = fs::remove_dir(parent);
             }
@@ -1000,31 +1009,51 @@ fn write_file(path: &Path, content: &str) -> Result<(), IntegrationError> {
     result
 }
 
-/// Resolve a symlinked final component to its target (relative links
-/// resolve against the link's directory, even when the target does not
-/// exist yet). Non-links and unresolvable links are returned unchanged.
+/// Resolve a symlinked final component through the whole link chain to
+/// its target (relative links resolve against the link's directory, even
+/// when the final target does not exist yet). Non-links and unresolvable
+/// links are returned unchanged.
 fn resolved_target(path: &Path) -> PathBuf {
-    let is_link = fs::symlink_metadata(path)
-        .map(|metadata| metadata.file_type().is_symlink())
-        .unwrap_or(false);
-    if !is_link {
-        return path.to_path_buf();
+    let mut current = path.to_path_buf();
+    for _ in 0..40 {
+        let is_link = fs::symlink_metadata(&current)
+            .map(|metadata| metadata.file_type().is_symlink())
+            .unwrap_or(false);
+        if !is_link {
+            break;
+        }
+        let Ok(target) = fs::read_link(&current) else {
+            break;
+        };
+        let next = if target.is_absolute() {
+            target
+        } else {
+            current
+                .parent()
+                .map(|parent| parent.join(&target))
+                .unwrap_or(target)
+        };
+        if next == current {
+            break;
+        }
+        current = next;
     }
-    match fs::read_link(path) {
-        Ok(target) if target.is_absolute() => target,
-        Ok(target) => path
-            .parent()
-            .map(|parent| parent.join(&target))
-            .unwrap_or(target),
-        Err(_) => path.to_path_buf(),
-    }
+    current
 }
 
 fn remove_file_if_exists(path: &Path) -> Result<(), IntegrationError> {
     // Removal follows symlinks like write_file does: deleting the link
-    // itself would leave the managed content behind at the target.
+    // itself would leave the managed content behind at the target. A link
+    // to a directory has no managed file to remove, so the link itself
+    // goes instead of failing on the directory.
     let target = resolved_target(path);
-    match fs::remove_file(&target) {
+    let remove_path =
+        if target != path && fs::metadata(&target).map(|m| m.is_dir()).unwrap_or(false) {
+            path.to_path_buf()
+        } else {
+            target
+        };
+    match fs::remove_file(&remove_path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(source) => Err(IntegrationError::Write {
@@ -1787,6 +1816,68 @@ mod tests {
         );
         assert_eq!(fs::read_to_string(&target).unwrap(), "{\"a\":1}\n");
         assert_eq!(fs::read_to_string(&link).unwrap(), "{\"a\":1}\n");
+        cleanup(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_and_remove_follow_a_symlink_chain() {
+        use std::os::unix::fs::symlink;
+
+        let home = temp_home("symlink-chain");
+        let real = home.join("shared.json");
+        fs::write(&real, "{}\n").unwrap();
+        let middle = home.join("middle.json");
+        symlink(&real, &middle).unwrap();
+        let link = home.join("link.json");
+        symlink(&middle, &link).unwrap();
+
+        write_file(&link, "{\"b\":2}\n").unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(
+            fs::symlink_metadata(&middle)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_to_string(&real).unwrap(), "{\"b\":2}\n");
+
+        remove_file_if_exists(&link).unwrap();
+        assert!(!real.exists());
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        cleanup(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn removing_a_symlink_to_a_directory_removes_the_link() {
+        use std::os::unix::fs::symlink;
+
+        let home = temp_home("symlink-to-dir");
+        let dir = home.join("realdir");
+        fs::create_dir_all(&dir).unwrap();
+        let link = home.join("linkdir");
+        symlink(&dir, &link).unwrap();
+
+        remove_file_if_exists(&link).unwrap();
+
+        assert!(
+            !fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(dir.is_dir());
         cleanup(&home);
     }
 }
