@@ -145,9 +145,11 @@ impl Installer {
                     return Ok(false);
                 };
                 // A managed plugin counts as integrated even when edited by
-                // hand: startup restoration must not silently overwrite user
-                // changes. Re-enabling the harness in the GUI reinstalls it.
-                Ok(is_managed_opencode_plugin(&existing))
+                // hand, as long as it still invokes the current executable:
+                // startup restoration must not silently overwrite user
+                // changes, but a stale executable path must be repaired.
+                Ok(is_managed_opencode_plugin(&existing)
+                    && existing.contains(&self.opencode_executable_json()?))
             }
             Harness::Antigravity => {
                 let path = self.antigravity_hooks_path();
@@ -285,13 +287,16 @@ impl Installer {
         self.cursor_dir().join("hooks.json")
     }
 
-    fn opencode_plugin_content(&self) -> Result<String, IntegrationError> {
+    fn opencode_executable_json(&self) -> Result<String, IntegrationError> {
         let exe = self.exe.to_string_lossy();
-        let exe_json =
-            serde_json::to_string(exe.as_ref()).map_err(|error| IntegrationError::Serialize {
-                path: self.opencode_plugin_path(),
-                message: error.to_string(),
-            })?;
+        serde_json::to_string(exe.as_ref()).map_err(|error| IntegrationError::Serialize {
+            path: self.opencode_plugin_path(),
+            message: error.to_string(),
+        })
+    }
+
+    fn opencode_plugin_content(&self) -> Result<String, IntegrationError> {
+        let exe_json = self.opencode_executable_json()?;
         let needle = "execFile(\"huskynext\"";
         if !OPENCODE_PLUGIN_TEMPLATE.contains(needle) {
             return Err(IntegrationError::Structure {
@@ -1545,6 +1550,10 @@ mod tests {
         fs::write(&plugin_path, &content).unwrap();
 
         assert!(installer.is_integrated(Harness::OpenCode));
+
+        let stale = content.replace("/opt/huskynext/bin/huskynext", "/old/bin/huskynext");
+        fs::write(&plugin_path, &stale).unwrap();
+        assert!(!installer.is_integrated(Harness::OpenCode));
         cleanup(&home);
     }
 
