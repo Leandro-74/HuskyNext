@@ -586,10 +586,14 @@ impl Installer {
         };
         let changed = remove_managed_cursor_entries(&mut hooks, &is_cursor_managed_command);
         if changed {
-            if !hooks.is_empty() {
-                root.insert("hooks".to_string(), Value::Object(hooks));
+            if hooks.is_empty() && root.len() == 1 && root.get("version") == Some(&json!(1)) {
+                remove_file_if_exists(&path)?;
+            } else {
+                if !hooks.is_empty() {
+                    root.insert("hooks".to_string(), Value::Object(hooks));
+                }
+                write_json_object(&path, &root)?;
             }
-            write_json_object(&path, &root)?;
         }
         Ok(path)
     }
@@ -1516,6 +1520,21 @@ mod tests {
         fs::write(&plugin_path, &content).unwrap();
 
         assert!(installer.is_integrated(Harness::OpenCode));
+        cleanup(&home);
+    }
+
+    #[test]
+    fn cursor_uninstall_removes_file_left_with_only_the_version_key() {
+        let home = temp_home("cursor-cleanup");
+        fs::create_dir_all(home.join(".cursor")).unwrap();
+        let hooks_path = home.join(".cursor/hooks.json");
+        let installer = Installer::at(&home, fake_exe());
+
+        installer.install(Harness::Cursor).unwrap();
+        assert!(hooks_path.exists());
+
+        installer.uninstall(Harness::Cursor).unwrap();
+        assert!(!hooks_path.exists());
         cleanup(&home);
     }
 }
