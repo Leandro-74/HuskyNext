@@ -149,7 +149,8 @@ impl Installer {
                 // startup restoration must not silently overwrite user
                 // changes, but a stale executable path must be repaired.
                 Ok(is_managed_opencode_plugin(&existing)
-                    && existing.contains(&self.opencode_executable_json()?))
+                    && (existing.contains(&self.opencode_executable_json()?)
+                        || existing.contains(self.exe.to_string_lossy().as_ref())))
             }
             Harness::Antigravity => {
                 let path = self.antigravity_hooks_path();
@@ -655,7 +656,7 @@ fn is_managed_antigravity_command(command: &str) -> bool {
         || normalized.split_whitespace().any(|token| {
             token
                 .trim_matches(['"', '\''])
-                .ends_with("antigravity/notify.sh")
+                .ends_with("/antigravity/notify.sh")
         })
 }
 
@@ -1751,6 +1752,13 @@ mod tests {
         content.push_str("\n// user tweak\n");
         fs::write(&plugin_path, &content).unwrap();
 
+        assert!(installer.is_integrated(Harness::OpenCode));
+
+        let single_quoted = content.replace(
+            "execFile(\"/opt/huskynext/bin/huskynext\"",
+            "execFile('/opt/huskynext/bin/huskynext'",
+        );
+        fs::write(&plugin_path, &single_quoted).unwrap();
         assert!(installer.is_integrated(Harness::OpenCode));
 
         let stale = content.replace("/opt/huskynext/bin/huskynext", "/old/bin/huskynext");
