@@ -148,9 +148,13 @@ impl Installer {
                 // hand, as long as it still invokes the current executable:
                 // startup restoration must not silently overwrite user
                 // changes, but a stale executable path must be repaired.
+                // The path must appear as a quoted string so a longer path
+                // merely sharing the prefix does not count.
+                let exe_plain = self.exe.to_string_lossy().into_owned();
+                let quoted_plain = [format!("\"{exe_plain}\""), format!("'{exe_plain}'")];
                 Ok(is_managed_opencode_plugin(&existing)
                     && (existing.contains(&self.opencode_executable_json()?)
-                        || existing.contains(self.exe.to_string_lossy().as_ref())))
+                        || quoted_plain.iter().any(|q| existing.contains(q.as_str()))))
             }
             Harness::Antigravity => {
                 let path = self.antigravity_hooks_path();
@@ -339,6 +343,16 @@ impl Installer {
             {
                 let _ = fs::remove_file(&path);
             }
+            if let Some(parent) = path.parent() {
+                let _ = fs::remove_dir(parent);
+            }
+        }
+        // A dangling plugin link (target already gone) is still ours to clean.
+        if fs::symlink_metadata(&path)
+            .map(|metadata| metadata.file_type().is_symlink())
+            .unwrap_or(false)
+        {
+            let _ = fs::remove_file(&path);
             if let Some(parent) = path.parent() {
                 let _ = fs::remove_dir(parent);
             }
@@ -1046,6 +1060,13 @@ fn resolved_target(path: &Path) -> PathBuf {
         }
         current = next;
     }
+    if fs::symlink_metadata(&current)
+        .map(|metadata| metadata.file_type().is_symlink())
+        .unwrap_or(false)
+        && let Ok(canonical) = fs::canonicalize(&current)
+    {
+        return canonical;
+    }
     current
 }
 
@@ -1055,13 +1076,20 @@ fn remove_file_if_exists(path: &Path) -> Result<(), IntegrationError> {
     // to a directory has no managed file to remove, so the link itself
     // goes instead of failing on the directory.
     let target = resolved_target(path);
-    let remove_path =
-        if target != path && fs::metadata(&target).map(|m| m.is_dir()).unwrap_or(false) {
-            path.to_path_buf()
-        } else {
-            target
+    let target_is_dir =
+        target != path && fs::metadata(&target).map(|m| m.is_dir()).unwrap_or(false);
+    if target_is_dir {
+        // Windows needs remove_dir for directory symlinks, Unix remove_file.
+        return match fs::remove_file(path).or_else(|_| fs::remove_dir(path)) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(source) => Err(IntegrationError::Write {
+                path: path.to_path_buf(),
+                source,
+            }),
         };
-    match fs::remove_file(&remove_path) {
+    }
+    match fs::remove_file(&target) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(source) => Err(IntegrationError::Write {
@@ -1764,6 +1792,13 @@ mod tests {
         let stale = content.replace("/opt/huskynext/bin/huskynext", "/old/bin/huskynext");
         fs::write(&plugin_path, &stale).unwrap();
         assert!(!installer.is_integrated(Harness::OpenCode));
+
+        let legacy_suffix = content.replace(
+            "/opt/huskynext/bin/huskynext",
+            "/opt/huskynext/bin/huskynext-legacy",
+        );
+        fs::write(&plugin_path, &legacy_suffix).unwrap();
+        assert!(!installer.is_integrated(Harness::OpenCode));
         cleanup(&home);
     }
 
@@ -1935,12 +1970,7 @@ mod tests {
 
         remove_file_if_exists(&link).unwrap();
 
-        assert!(
-            !fs::symlink_metadata(&link)
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
+        assert!(fs::symlink_metadata(&link).is_err());
         assert!(dir.is_dir());
         cleanup(&home);
     }
