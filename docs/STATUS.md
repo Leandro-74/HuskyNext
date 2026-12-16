@@ -4,7 +4,7 @@ Living state of the project. Rewritten at the end of each session; not an append
 
 ## Current state
 
-- `beta` was merged into `main` at `a6d52b5` (2026-12-16); the push-triggered CI on `main` (run 49803299150, Linux and Windows, Rust 1.88.0 and stable) passes. Keyboard alerts for agent harness events are implemented and unreleased (issues #5 and #6). The pre-merge review gate completed before the merge: multi-round read-only reviews over the whole `main...beta` diff plus focused rounds over each fix delta found and fixed confirmed bugs (alert restore on write errors, silent startup install failures, config rollback consistency, integration preservation of unrelated settings, symlink handling, and config-directory environment variables). No confirmed blockers remained; non-blocking findings became follow-up issues #10–#13.
+- `beta` was merged into `main` at `a6d52b5` (2026-12-16); the push-triggered CI on `main` (run 49803299150, Linux and Windows, Rust 1.88.0 and stable) passes. A fresh `beta` was then recreated from `main` at `10b536d` for the next cycle: feasibility research (#14) into whether the keyboard lighting state can be read back, registered in [STATE-READ-RESEARCH.md](STATE-READ-RESEARCH.md). No code has changed yet in this cycle. Keyboard alerts for agent harness events are implemented and unreleased (issues #5 and #6). The pre-merge review gate completed before the merge: multi-round read-only reviews over the whole `main...beta` diff plus focused rounds over each fix delta found and fixed confirmed bugs (alert restore on write errors, silent startup install failures, config rollback consistency, integration preservation of unrelated settings, symlink handling, and config-directory environment variables). No confirmed blockers remained; non-blocking findings became follow-up issues #10–#13.
 - `huskynext --notify KIND [--from HARNESS]` flashes twice quickly for the kind (defaults: green complete, yellow attention, red error), then restores the previous lighting. Alerts only run when the saved effect is Static and change only the color, alternating the current color with the alert color without going dark; other effects ignore the alert. No harness is enabled by default; the Notifications page toggles the master switch, each harness, and each alert color, and notes the Static-only rule.
 - Harness integrations are managed automatically (issue #8, commit `eda506e`):
   - Enabling a harness on the Notifications page detects its configuration directory or executable, then installs or updates the plugin/hooks using the absolute path to the HuskyNext executable. Configuration locations honor `XDG_CONFIG_HOME`, `CODEX_HOME`, and `CLAUDE_CONFIG_DIR` when set to absolute paths.
@@ -21,6 +21,7 @@ Living state of the project. Rewritten at the end of each session; not an append
 | Linux + Windows (CI, `workflow_dispatch` on `beta`, run 49791038497) | `8ae4e16` | Same four checks on Linux and Windows, Rust 1.88.0 and stable | Pass |
 | Linux + Windows (CI, `workflow_dispatch` on `beta`, run 49801771295) | `1c59fec` | Same four checks on Linux and Windows, Rust 1.88.0 and stable | Pass |
 | Linux + Windows (CI, `workflow_dispatch` on `beta`, run 49802632535) | `6be4dda` | Same four checks on Linux and Windows, Rust 1.88.0 and stable | Pass |
+| Linux + Windows (CI, push on `main`, run 49803299150) | `a6d52b5` (merge) | Same four checks on Linux and Windows, Rust 1.88.0 and stable | Pass |
 | Windows (local, `stable-x86_64-pc-windows-gnu`) | `3e74705` | Same four checks for the settings core (76 tests on Windows); release build repeated at `9164d5f` | Pass |
 | Windows (local, `stable-x86_64-pc-windows-msvc`) | `8482595` | Same four checks (77 tests); `--list` smoke test runs (no Husky device attached on that machine) | Pass |
 | Windows (local, `stable-x86_64-pc-windows-msvc`) | `082d608` | Same four checks; 96 tests (80 library + 16 binary); release build succeeded | Pass |
@@ -38,15 +39,17 @@ Feature-specific verification:
 
 ## Work in progress
 
-- None. This rewrite closes the pre-merge review gate and records the merge into `main`.
+- Issue #14 (state-read feasibility research): investigation protocol registered in `docs/STATE-READ-RESEARCH.md`. The hardware session is pending — the keyboard is attached to the user's other notebook, where the investigation will continue.
 
 ## Next steps
 
+- Hardware session for issue #14 following `docs/STATE-READ-RESEARCH.md`: inventory all interfaces, passively listen while changing state physically and via software, probe feature reports, and record the results. Only if readable state exists, open the follow-up design issue (`--read` diagnostic and on-demand GUI sync).
 - Live verification with a real harness turn (Claude Code, Codex, or Cursor event delivered end to end to the keyboard); integrations are currently verified by unit tests, stubs, and the GUI toggle session.
 - Follow-up issues #10–#13.
 
 ## Blockers and gaps
 
+- Whether the current lighting state can be read from the keyboard is unknown until the issue #14 hardware session; until then the saved configuration remains the only known state (see `docs/STATE-READ-RESEARCH.md`).
 - Claude Code, Codex, and Cursor integrations remain unverified with the real applications delivering a live turn; OpenCode and Antigravity were verified with stubs and sandboxed file operations, not live event delivery.
 - An executable path containing a backtick (Unix) is not recognized as integrated in a hand-edited OpenCode plugin; detection-only edge case.
 - Arch Linux remains covered only as generic Linux through Ubuntu CI for automated checks; the Arch hardware reports above are user-reported, not CI evidence.
