@@ -40,7 +40,7 @@ Within the filtered pool, a vendor-specific candidate is preferred.
 
 When no device is saved, `default_candidate` prefers a vendor-specific device whose manufacturer contains `sonix` or whose product contains `sled`. If none matches, it takes the first vendor-specific device.
 
-The `--test` command uses `select_for_test`. When a device is saved, the saved device must be found. The command fails with `SavedDeviceNotFound` instead of sending to another device. The default selection applies only when no device is saved.
+The `--test` command and the alert paths (`--notify`/`--hook`) use `select_for_test`. When a device is saved, the saved device must be found. The command fails with `SavedDeviceNotFound` instead of sending to another device. The default selection applies only when no device is saved.
 
 ### Persisted data
 
@@ -215,6 +215,8 @@ A normal send reuses the cached candidates and does not enumerate the HID bus ag
 The graphical interface applies changes automatically with a timer of 120 ms, which gives about 8 sends per second. The color picker sends only when the mouse is released. The configuration is saved after a pause of about 450 ms without changes, or immediately after a manual apply. Notification settings are saved immediately when changed on the Notifications page.
 
 The `--test` command follows a shorter path: it discovers the devices, resolves the target, builds a static report and writes it directly with `write_to_candidate`. It never saves the test color.
+
+The `--notify` and `--hook` alert paths use the same saved-device selection. When the saved effect is Static, they send four reports — alert color, saved state, alert color, saved state — holding 80 ms on the alert color and 60 ms on the saved color, and changing only the RGB bytes (effect, brightness, and speed are preserved); the last report restores the saved state byte for byte. On any other effect the alert is ignored and nothing is sent. If a write fails mid-pattern, one restore attempt of the saved state follows before the command reports failure.
 
 ## 9. Report examples
 
