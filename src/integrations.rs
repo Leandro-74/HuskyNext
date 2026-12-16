@@ -935,11 +935,13 @@ fn env_path(name: &str) -> Option<PathBuf> {
 }
 
 fn resolve_env_dir(value: &std::ffi::OsStr) -> Option<PathBuf> {
-    let trimmed = value.to_str()?.trim();
-    if trimmed.is_empty() {
+    // Blank values are ignored, but the path itself is used verbatim: a
+    // directory name may legitimately start or end with a space, and
+    // non-UTF8 values are still usable paths on Unix.
+    if value.to_str().is_some_and(|text| text.trim().is_empty()) {
         return None;
     }
-    let path = PathBuf::from(trimmed);
+    let path = PathBuf::from(value);
     path.is_absolute().then_some(path)
 }
 
@@ -1685,6 +1687,27 @@ mod tests {
         );
         #[cfg(not(windows))]
         assert_eq!(resolve_env_dir(OsStr::new(r"C:\abs\path")), None);
+        #[cfg(windows)]
+        assert_eq!(
+            resolve_env_dir(OsStr::new(r"C:\abs\path ")),
+            Some(PathBuf::from(r"C:\abs\path "))
+        );
+        #[cfg(not(windows))]
+        assert_eq!(
+            resolve_env_dir(OsStr::new("/abs/path ")),
+            Some(PathBuf::from("/abs/path "))
+        );
+        #[cfg(unix)]
+        {
+            use std::ffi::OsString;
+            use std::os::unix::ffi::OsStringExt;
+
+            let non_utf8 = OsString::from_vec(vec![b'/', 0xFF]);
+            assert_eq!(
+                resolve_env_dir(&non_utf8),
+                Some(PathBuf::from(non_utf8.clone()))
+            );
+        }
     }
 
     #[test]
