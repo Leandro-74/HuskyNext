@@ -917,9 +917,16 @@ fn quote_executable(path: &Path) -> String {
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
+    std::env::var_os(name).and_then(|value| resolve_env_dir(&value))
+}
+
+fn resolve_env_dir(value: &std::ffi::OsStr) -> Option<PathBuf> {
+    let trimmed = value.to_str()?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(trimmed);
+    path.is_absolute().then_some(path)
 }
 
 fn read_optional(path: &Path) -> Result<Option<String>, IntegrationError> {
@@ -1595,6 +1602,27 @@ mod tests {
         assert!(matches!(error, IntegrationError::Read { .. }));
         assert_eq!(fs::read_to_string(&config_path).unwrap(), config_text);
         cleanup(&home);
+    }
+
+    #[test]
+    fn env_dir_resolution_rejects_blank_and_relative_values() {
+        use std::ffi::OsStr;
+
+        assert_eq!(resolve_env_dir(OsStr::new("")), None);
+        assert_eq!(resolve_env_dir(OsStr::new("   ")), None);
+        assert_eq!(resolve_env_dir(OsStr::new("relative/path")), None);
+        #[cfg(not(windows))]
+        assert_eq!(
+            resolve_env_dir(OsStr::new("/abs/path")),
+            Some(PathBuf::from("/abs/path"))
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            resolve_env_dir(OsStr::new(r"C:\abs\path")),
+            Some(PathBuf::from(r"C:\abs\path"))
+        );
+        #[cfg(not(windows))]
+        assert_eq!(resolve_env_dir(OsStr::new(r"C:\abs\path")), None);
     }
 
     #[test]
