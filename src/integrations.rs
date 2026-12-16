@@ -535,6 +535,11 @@ impl Installer {
             // the config, so the user's original value is not lost.
             let backup_snippet = match self.read_codex_backup() {
                 Ok(snippet) => snippet,
+                Err(IntegrationError::Read { source, .. })
+                    if source.kind() == io::ErrorKind::InvalidData =>
+                {
+                    None
+                }
                 Err(error @ IntegrationError::Read { .. }) => return Err(error),
                 Err(_) => None,
             };
@@ -1630,6 +1635,34 @@ mod tests {
         let error = installer.uninstall(Harness::Codex).unwrap_err();
         assert!(matches!(error, IntegrationError::Read { .. }));
         assert_eq!(fs::read_to_string(&config_path).unwrap(), config_text);
+        cleanup(&home);
+    }
+
+    #[test]
+    fn codex_uninstall_treats_a_non_utf8_backup_as_corrupt() {
+        let home = temp_home("codex-nonutf8-backup");
+        let codex_dir = home.join(".codex");
+        fs::create_dir_all(&codex_dir).unwrap();
+        let config_path = codex_dir.join("config.toml");
+        fs::write(
+            &config_path,
+            "notify = [\"/opt/huskynext/bin/huskynext\", \"--hook\", \"codex\", \"complete\"]\n",
+        )
+        .unwrap();
+        let backup_path = home.join(".huskynext/integrations/codex-notify-backup.json");
+        fs::create_dir_all(backup_path.parent().unwrap()).unwrap();
+        fs::write(&backup_path, [0xFFu8, 0xFE]).unwrap();
+        let installer = Installer::at(&home, fake_exe());
+
+        installer.uninstall(Harness::Codex).unwrap();
+
+        let doc = parse_toml_document(
+            &config_path,
+            Some(&fs::read_to_string(&config_path).unwrap()),
+        )
+        .unwrap();
+        assert!(doc.as_table().get("notify").is_none());
+        assert!(!backup_path.exists());
         cleanup(&home);
     }
 
