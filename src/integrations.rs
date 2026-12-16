@@ -894,12 +894,7 @@ fn write_file(path: &Path, content: &str) -> Result<(), IntegrationError> {
 
     // A symlinked target (e.g. a dotfiles-managed config) is written
     // through, so the link keeps pointing at the real file.
-    let effective_path = match fs::symlink_metadata(path) {
-        Ok(metadata) if metadata.file_type().is_symlink() => {
-            fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-        }
-        _ => path.to_path_buf(),
-    };
+    let effective_path = resolved_target(path);
 
     if let Some(parent) = effective_path.parent() {
         fs::create_dir_all(parent).map_err(write_error)?;
@@ -918,6 +913,7 @@ fn write_file(path: &Path, content: &str) -> Result<(), IntegrationError> {
             .unwrap_or(0)
     ));
 
+    let mut created = false;
     let result = (|| {
         let mut options = fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -927,6 +923,7 @@ fn write_file(path: &Path, content: &str) -> Result<(), IntegrationError> {
             options.mode(0o600);
         }
         let mut file = options.open(&temp_path).map_err(write_error)?;
+        created = true;
         file.write_all(content.as_bytes()).map_err(write_error)?;
         file.sync_all().map_err(write_error)?;
         drop(file);
@@ -942,15 +939,38 @@ fn write_file(path: &Path, content: &str) -> Result<(), IntegrationError> {
         Ok(())
     })();
 
-    if result.is_err() {
+    if result.is_err() && created {
         let _ = fs::remove_file(&temp_path);
     }
 
     result
 }
 
+/// Resolve a symlinked final component to its target (relative links
+/// resolve against the link's directory, even when the target does not
+/// exist yet). Non-links and unresolvable links are returned unchanged.
+fn resolved_target(path: &Path) -> PathBuf {
+    let is_link = fs::symlink_metadata(path)
+        .map(|metadata| metadata.file_type().is_symlink())
+        .unwrap_or(false);
+    if !is_link {
+        return path.to_path_buf();
+    }
+    match fs::read_link(path) {
+        Ok(target) if target.is_absolute() => target,
+        Ok(target) => path
+            .parent()
+            .map(|parent| parent.join(&target))
+            .unwrap_or(target),
+        Err(_) => path.to_path_buf(),
+    }
+}
+
 fn remove_file_if_exists(path: &Path) -> Result<(), IntegrationError> {
-    match fs::remove_file(path) {
+    // Removal follows symlinks like write_file does: deleting the link
+    // itself would leave the managed content behind at the target.
+    let target = resolved_target(path);
+    match fs::remove_file(&target) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(source) => Err(IntegrationError::Write {
@@ -1580,6 +1600,67 @@ mod tests {
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,
             0o600
         );
+        cleanup(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cursor_uninstall_removes_the_symlink_target_and_keeps_the_link() {
+        use std::os::unix::fs::symlink;
+
+        let home = temp_home("cursor-symlink");
+        fs::create_dir_all(home.join(".cursor")).unwrap();
+        fs::create_dir_all(home.join("dotfiles")).unwrap();
+        let target = home.join("dotfiles/hooks.json");
+        fs::write(&target, "{}\n").unwrap();
+        let link = home.join(".cursor/hooks.json");
+        symlink(&target, &link).unwrap();
+        let installer = Installer::at(&home, fake_exe());
+
+        installer.install(Harness::Cursor).unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(
+            fs::read_to_string(&target)
+                .unwrap()
+                .contains("--hook cursor")
+        );
+
+        installer.uninstall(Harness::Cursor).unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert!(!target.exists());
+        cleanup(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_through_a_broken_symlink_creates_its_target() {
+        use std::os::unix::fs::symlink;
+
+        let home = temp_home("write-broken-symlink");
+        let target = home.join("dotfiles/sub/settings.json");
+        let link = home.join("settings.json");
+        symlink(&target, &link).unwrap();
+
+        write_file(&link, "{\"a\":1}\n").unwrap();
+
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_to_string(&target).unwrap(), "{\"a\":1}\n");
+        assert_eq!(fs::read_to_string(&link).unwrap(), "{\"a\":1}\n");
         cleanup(&home);
     }
 }
