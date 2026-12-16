@@ -401,6 +401,11 @@ impl Installer {
         let path = self.antigravity_hooks_path();
         let existing = read_optional(&path)?;
         let mut root = parse_json_object(&path, existing.as_deref())?;
+        if let Some(group) = root.get("huskynext")
+            && !is_managed_antigravity_group(group)
+        {
+            return Err(IntegrationError::Conflict { path });
+        }
         root.insert("huskynext".to_string(), self.antigravity_hooks());
         write_json_object(&path, &root)?;
         Ok(path)
@@ -412,7 +417,11 @@ impl Installer {
             return Ok(path);
         };
         let mut root = parse_json_object(&path, Some(&existing))?;
-        if root.remove("huskynext").is_some() {
+        if root
+            .get("huskynext")
+            .is_some_and(is_managed_antigravity_group)
+            && root.remove("huskynext").is_some()
+        {
             write_json_object(&path, &root)?;
         }
         Ok(path)
@@ -565,6 +574,13 @@ impl Installer {
         }
         Ok(path)
     }
+}
+
+fn is_managed_antigravity_group(value: &Value) -> bool {
+    let text = value.to_string();
+    text.contains("--hook antigravity")
+        || text.contains("--from antigravity")
+        || text.contains("antigravity/notify.sh")
 }
 
 fn is_managed_opencode_plugin(content: &str) -> bool {
@@ -1373,6 +1389,35 @@ mod tests {
         let cursor: Value =
             serde_json::from_str(&fs::read_to_string(&cursor_path).unwrap()).unwrap();
         assert_eq!(cursor["hooks"]["preCompact"], json!([]));
+        cleanup(&home);
+    }
+
+    #[test]
+    fn antigravity_foreign_huskynext_group_is_preserved() {
+        let home = temp_home("antigravity-foreign");
+        let hooks_dir = home.join(".gemini/config");
+        fs::create_dir_all(&hooks_dir).unwrap();
+        let hooks_path = hooks_dir.join("hooks.json");
+        let foreign = r#"{"huskynext":{"Stop":[{"type":"command","command":"echo mine"}]}}"#;
+        fs::write(&hooks_path, foreign).unwrap();
+        let installer = Installer::at(&home, fake_exe());
+
+        let error = installer.install(Harness::Antigravity).unwrap_err();
+        assert!(matches!(error, IntegrationError::Conflict { .. }));
+        installer.uninstall(Harness::Antigravity).unwrap();
+        assert_eq!(fs::read_to_string(&hooks_path).unwrap(), foreign);
+
+        fs::write(
+            &hooks_path,
+            r#"{"huskynext":{"Stop":[{"type":"command","command":"huskynext --notify complete --from antigravity"}]}}"#,
+        )
+        .unwrap();
+        installer.uninstall(Harness::Antigravity).unwrap();
+        if hooks_path.exists() {
+            let root: Value =
+                serde_json::from_str(&fs::read_to_string(&hooks_path).unwrap()).unwrap();
+            assert!(root.get("huskynext").is_none());
+        }
         cleanup(&home);
     }
 }
