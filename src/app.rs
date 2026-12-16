@@ -262,15 +262,15 @@ impl App {
                     && installer.detect(harness)
                     && !installer.is_integrated(harness)
                     && let Err(error) = installer.install(harness)
-                    && notice.is_none()
                 {
-                    notice = Some(
+                    // The first error wins; remaining harnesses are still installed.
+                    notice.get_or_insert_with(|| {
                         Notice::warning(format!(
                             "Could not install {} notifications",
                             harness.label()
                         ))
-                        .with_detail(error.to_string()),
-                    );
+                        .with_detail(error.to_string())
+                    });
                 }
             }
         }
@@ -432,20 +432,26 @@ impl App {
                     }
                     Err(error) => {
                         self.notify_settings.set_harness(harness, false);
-                        let _ = installer.uninstall(harness);
+                        self.config.set_notify_settings(self.notify_settings);
+                        let mut detail = format!("The configuration could not be written: {error}");
+                        if let Err(rollback_error) = installer.uninstall(harness) {
+                            detail.push_str(&format!(
+                                " The integration could not be rolled back: {rollback_error}"
+                            ));
+                        }
+                        self.refresh_harness_detection();
                         self.notice = Some(
                             Notice::error(format!(
                                 "Could not enable {} notifications",
                                 harness.label()
                             ))
-                            .with_detail(format!(
-                                "The configuration could not be written: {error}"
-                            )),
+                            .with_detail(detail),
                         );
                     }
                 }
             }
             Err(error) => {
+                self.refresh_harness_detection();
                 self.notice = Some(
                     Notice::error(format!(
                         "Could not enable {} notifications",
@@ -507,8 +513,14 @@ impl App {
             }
             Err(error) => {
                 self.notify_settings.set_harness(harness, true);
+                self.config.set_notify_settings(self.notify_settings);
+                let mut detail = format!("The configuration could not be written: {error}");
                 if let Some(installer) = &installer {
-                    let _ = installer.install(harness);
+                    if let Err(rollback_error) = installer.install(harness) {
+                        detail.push_str(&format!(
+                            " The integration could not be rolled back: {rollback_error}"
+                        ));
+                    }
                     self.refresh_harness_detection();
                 }
                 self.notice = Some(
@@ -516,7 +528,7 @@ impl App {
                         "Could not disable {} notifications",
                         harness.label()
                     ))
-                    .with_detail(format!("The configuration could not be written: {error}")),
+                    .with_detail(detail),
                 );
             }
         }
@@ -929,7 +941,9 @@ impl App {
                 self.set_harness_enabled(harness, enabled);
             }
             Message::NotifyHexChanged(kind, value) => {
-                self.notify_hex_inputs[alert_kind_index(kind)] = value;
+                let index = alert_kind_index(kind);
+                self.notify_hex_inputs[index] = value;
+                self.notify_hex_errors[index] = None;
             }
             Message::NotifyHexSubmitted(kind) => {
                 let index = alert_kind_index(kind);
