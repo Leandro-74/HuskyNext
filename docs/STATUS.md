@@ -4,7 +4,7 @@ Living state of the project. Rewritten at the end of each session; not an append
 
 ## Current state
 
-- Branch `beta` (from `main` at `69668a1`): keyboard alerts for agent harness events are implemented and unreleased (issues #5 and #6). The pre-merge review gate is complete: multi-round read-only reviews over the whole `main...beta` diff plus focused rounds over each fix delta found and fixed confirmed bugs (alert restore on write errors, silent startup install failures, config rollback consistency, integration preservation of unrelated settings, symlink handling, and config-directory environment variables). No confirmed blockers remain; non-blocking findings became follow-up issues #10–#13.
+- `beta` was merged into `main` at `a6d52b5` (2026-12-16); the push-triggered CI on `main` (run 49803299150, Linux and Windows, Rust 1.88.0 and stable) passes. Keyboard alerts for agent harness events are implemented and unreleased (issues #5 and #6). The pre-merge review gate completed before the merge: multi-round read-only reviews over the whole `main...beta` diff plus focused rounds over each fix delta found and fixed confirmed bugs (alert restore on write errors, silent startup install failures, config rollback consistency, integration preservation of unrelated settings, symlink handling, and config-directory environment variables). No confirmed blockers remained; non-blocking findings became follow-up issues #10–#13.
 - `huskynext --notify KIND [--from HARNESS]` flashes twice quickly for the kind (defaults: green complete, yellow attention, red error), then restores the previous lighting. Alerts only run when the saved effect is Static and change only the color, alternating the current color with the alert color without going dark; other effects ignore the alert. No harness is enabled by default; the Notifications page toggles the master switch, each harness, and each alert color, and notes the Static-only rule.
 - Harness integrations are managed automatically (issue #8, commit `eda506e`):
   - Enabling a harness on the Notifications page detects its configuration directory or executable, then installs or updates the plugin/hooks using the absolute path to the HuskyNext executable. Configuration locations honor `XDG_CONFIG_HOME`, `CODEX_HOME`, and `CLAUDE_CONFIG_DIR` when set to absolute paths.
@@ -38,11 +38,10 @@ Feature-specific verification:
 
 ## Work in progress
 
-- None. This rewrite closes the pre-merge review gate for `beta`.
+- None. This rewrite closes the pre-merge review gate and records the merge into `main`.
 
 ## Next steps
 
-- Merge `beta` into `main` and confirm the push-triggered CI on `main` passes.
 - Live verification with a real harness turn (Claude Code, Codex, or Cursor event delivered end to end to the keyboard); integrations are currently verified by unit tests, stubs, and the GUI toggle session.
 - Follow-up issues #10–#13.
 
