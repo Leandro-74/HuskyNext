@@ -151,7 +151,11 @@ impl Installer {
                 // The path must appear as a quoted string so a longer path
                 // merely sharing the prefix does not count.
                 let exe_plain = self.exe.to_string_lossy().into_owned();
-                let quoted_plain = [format!("\"{exe_plain}\""), format!("'{exe_plain}'")];
+                let quoted_plain = [
+                    format!("\"{exe_plain}\""),
+                    format!("'{exe_plain}'"),
+                    format!("`{exe_plain}`"),
+                ];
                 Ok(is_managed_opencode_plugin(&existing)
                     && (existing.contains(&self.opencode_executable_json()?)
                         || quoted_plain.iter().any(|q| existing.contains(q.as_str()))))
@@ -330,28 +334,25 @@ impl Installer {
 
     fn uninstall_opencode(&self) -> Result<PathBuf, IntegrationError> {
         let path = self.opencode_plugin_path();
-        if let Some(existing) = read_optional(&path)?
-            && is_managed_opencode_plugin(&existing)
-        {
+        let existing = read_optional(&path)?;
+        let managed = existing.as_deref().is_some_and(is_managed_opencode_plugin);
+        let is_link = fs::symlink_metadata(&path)
+            .map(|metadata| metadata.file_type().is_symlink())
+            .unwrap_or(false);
+        if managed {
             remove_file_if_exists(&path)?;
             // A plugin installed through a symlink leaves the (now
             // dangling) link behind; remove it so the plugins directory
             // can go away too.
-            if fs::symlink_metadata(&path)
-                .map(|metadata| metadata.file_type().is_symlink())
-                .unwrap_or(false)
-            {
+            if is_link {
                 let _ = fs::remove_file(&path);
             }
             if let Some(parent) = path.parent() {
                 let _ = fs::remove_dir(parent);
             }
-        }
-        // A dangling plugin link (target already gone) is still ours to clean.
-        if fs::symlink_metadata(&path)
-            .map(|metadata| metadata.file_type().is_symlink())
-            .unwrap_or(false)
-        {
+        } else if existing.is_none() && is_link {
+            // Dangling plugin link (target already gone): ours to clean.
+            // An unmanaged plugin reachable through a link is left alone.
             let _ = fs::remove_file(&path);
             if let Some(parent) = path.parent() {
                 let _ = fs::remove_dir(parent);
@@ -1080,13 +1081,16 @@ fn remove_file_if_exists(path: &Path) -> Result<(), IntegrationError> {
         target != path && fs::metadata(&target).map(|m| m.is_dir()).unwrap_or(false);
     if target_is_dir {
         // Windows needs remove_dir for directory symlinks, Unix remove_file.
-        return match fs::remove_file(path).or_else(|_| fs::remove_dir(path)) {
+        return match fs::remove_file(path) {
             Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(source) => Err(IntegrationError::Write {
-                path: path.to_path_buf(),
-                source,
-            }),
+            Err(first) => match fs::remove_dir(path) {
+                Ok(()) => Ok(()),
+                Err(_) if first.kind() == io::ErrorKind::NotFound => Ok(()),
+                Err(_) => Err(IntegrationError::Write {
+                    path: path.to_path_buf(),
+                    source: first,
+                }),
+            },
         };
     }
     match fs::remove_file(&target) {
@@ -1789,6 +1793,13 @@ mod tests {
         fs::write(&plugin_path, &single_quoted).unwrap();
         assert!(installer.is_integrated(Harness::OpenCode));
 
+        let backtick_quoted = content.replace(
+            "\"/opt/huskynext/bin/huskynext\"",
+            "`/opt/huskynext/bin/huskynext`",
+        );
+        fs::write(&plugin_path, &backtick_quoted).unwrap();
+        assert!(installer.is_integrated(Harness::OpenCode));
+
         let stale = content.replace("/opt/huskynext/bin/huskynext", "/old/bin/huskynext");
         fs::write(&plugin_path, &stale).unwrap();
         assert!(!installer.is_integrated(Harness::OpenCode));
@@ -1972,6 +1983,35 @@ mod tests {
 
         assert!(fs::symlink_metadata(&link).is_err());
         assert!(dir.is_dir());
+        cleanup(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opencode_uninstall_preserves_an_unmanaged_symlink_plugin() {
+        use std::os::unix::fs::symlink;
+
+        let home = temp_home("opencode-unmanaged-link");
+        let plugins_dir = home.join(".config/opencode/plugins");
+        fs::create_dir_all(&plugins_dir).unwrap();
+        let target = home.join("myplugin.ts");
+        fs::write(&target, "// mine\n").unwrap();
+        let link = plugins_dir.join("huskynext.ts");
+        symlink(&target, &link).unwrap();
+        let installer = Installer::at(&home, fake_exe());
+
+        installer.uninstall(Harness::OpenCode).unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_to_string(&target).unwrap(), "// mine\n");
+
+        fs::remove_file(&target).unwrap();
+        installer.uninstall(Harness::OpenCode).unwrap();
+        assert!(fs::symlink_metadata(&link).is_err());
         cleanup(&home);
     }
 }
