@@ -520,12 +520,16 @@ impl Installer {
             .get("notify")
             .is_some_and(is_codex_managed_notify);
         if current_is_ours {
-            // An unreadable or corrupt backup must not strand our hook in
-            // place: fall back to removing `notify` and dropping the backup.
-            let restored_item = self
-                .read_codex_backup()
-                .ok()
-                .flatten()
+            // A corrupt backup must not strand our hook in place: fall
+            // back to removing `notify` and dropping the backup. A backup
+            // that cannot even be read is different: fail without touching
+            // the config, so the user's original value is not lost.
+            let backup_snippet = match self.read_codex_backup() {
+                Ok(snippet) => snippet,
+                Err(error @ IntegrationError::Read { .. }) => return Err(error),
+                Err(_) => None,
+            };
+            let restored_item = backup_snippet
                 .and_then(|snippet| {
                     parse_toml_document(&backup_path, Some(&format!("notify = {snippet}\n"))).ok()
                 })
@@ -1571,6 +1575,25 @@ mod tests {
         .unwrap();
         assert!(doc.as_table().get("notify").is_none());
         assert!(!backup_path.exists());
+        cleanup(&home);
+    }
+
+    #[test]
+    fn codex_uninstall_aborts_when_the_backup_cannot_be_read() {
+        let home = temp_home("codex-unreadable-backup");
+        let codex_dir = home.join(".codex");
+        fs::create_dir_all(&codex_dir).unwrap();
+        let config_path = codex_dir.join("config.toml");
+        let config_text =
+            "notify = [\"/opt/huskynext/bin/huskynext\", \"--hook\", \"codex\", \"complete\"]\n";
+        fs::write(&config_path, config_text).unwrap();
+        let backup_path = home.join(".huskynext/integrations/codex-notify-backup.json");
+        fs::create_dir_all(&backup_path).unwrap();
+        let installer = Installer::at(&home, fake_exe());
+
+        let error = installer.uninstall(Harness::Codex).unwrap_err();
+        assert!(matches!(error, IntegrationError::Read { .. }));
+        assert_eq!(fs::read_to_string(&config_path).unwrap(), config_text);
         cleanup(&home);
     }
 
