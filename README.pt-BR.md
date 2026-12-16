@@ -247,7 +247,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Rode as mesmas verificações localmente antes de enviar alterações. No Linux, a suíte tem 98 testes: 82 na biblioteca e 16 no binário (97 no Windows, onde um teste da biblioteca é só Unix). Os testes cobrem a montagem do relatório, o parsing de cor, a sanitização e a gravação atômica da configuração, o parsing de report descriptors, a seleção de dispositivo com configurações antigas, a detecção de path obsoleto, a validação do relatório, o gating de notificações e os padrões de alerta, e a detecção, instalação e remoção de integrações de harnesses em homes temporários.
+Rode as mesmas verificações localmente antes de enviar alterações. A suíte de testes — testes da biblioteca e do binário, alguns só Unix — cobre a montagem do relatório, o parsing de cor, a sanitização e a gravação atômica da configuração, o parsing de report descriptors, a seleção de dispositivo com configurações antigas, a detecção de path obsoleto, a validação do relatório, o gating de notificações e os padrões de alerta, e a detecção, instalação e remoção de integrações de harnesses em homes temporários.
 
 ## Solução de problemas
 

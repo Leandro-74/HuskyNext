@@ -247,7 +247,7 @@ cargo test --all-targets
 cargo build --release
 ```
 
-Run the same checks locally before sending changes. On Linux, the test suite has 98 tests: 82 in the library and 16 in the binary (97 on Windows, where one library test is Unix-only). The tests cover report assembly, color parsing, configuration sanitization and atomic saving, report descriptor parsing, device selection with old configurations, stale path detection, report validation, notification gating and alert patterns, and harness integration detection, installation, and removal against temporary homes.
+Run the same checks locally before sending changes. The test suite (library and binary tests, a few of them Unix-only) covers report assembly, color parsing, configuration sanitization and atomic saving, report descriptor parsing, device selection with old configurations, stale path detection, report validation, notification gating and alert patterns, and harness integration detection, installation, and removal against temporary homes.
 
 ## Troubleshooting
 
