@@ -558,6 +558,31 @@ mod tests {
                 source: Some(Harness::OpenCode),
             })
         );
+        assert_eq!(
+            parse_args(&args(&[
+                "--notify",
+                "complete",
+                "--from",
+                "cursor",
+                "--from=opencode"
+            ])),
+            Ok(Command::Notify {
+                kind: AlertKind::Complete,
+                source: Some(Harness::Cursor),
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&[
+                "--notify",
+                "complete",
+                "--from=opencode",
+                "--from"
+            ])),
+            Ok(Command::Notify {
+                kind: AlertKind::Complete,
+                source: Some(Harness::OpenCode),
+            })
+        );
     }
 
     #[test]
