@@ -1,5 +1,5 @@
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use directories::BaseDirs;
@@ -892,15 +892,24 @@ fn write_file(path: &Path, content: &str) -> Result<(), IntegrationError> {
         source,
     };
 
-    if let Some(parent) = path.parent() {
+    // A symlinked target (e.g. a dotfiles-managed config) is written
+    // through, so the link keeps pointing at the real file.
+    let effective_path = match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+        }
+        _ => path.to_path_buf(),
+    };
+
+    if let Some(parent) = effective_path.parent() {
         fs::create_dir_all(parent).map_err(write_error)?;
     }
 
-    let file_name = path
+    let file_name = effective_path
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("config");
-    let temp_path = path.with_file_name(format!(
+    let temp_path = effective_path.with_file_name(format!(
         ".{file_name}.{}.{}.tmp",
         std::process::id(),
         std::time::SystemTime::now()
@@ -910,29 +919,25 @@ fn write_file(path: &Path, content: &str) -> Result<(), IntegrationError> {
     ));
 
     let result = (|| {
-        fs::write(&temp_path, content.as_bytes()).map_err(write_error)?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temp_path).map_err(write_error)?;
+        file.write_all(content.as_bytes()).map_err(write_error)?;
+        file.sync_all().map_err(write_error)?;
+        drop(file);
 
         #[cfg(unix)]
-        if let Ok(metadata) = fs::metadata(path) {
-            let _ = fs::set_permissions(&temp_path, metadata.permissions());
+        if let Ok(metadata) = fs::metadata(&effective_path) {
+            fs::set_permissions(&temp_path, metadata.permissions()).map_err(write_error)?;
         }
 
-        if let Err(error) = fs::rename(&temp_path, path) {
-            #[cfg(windows)]
-            {
-                if path.exists() {
-                    fs::remove_file(path).map_err(write_error)?;
-                    fs::rename(&temp_path, path).map_err(write_error)?;
-                } else {
-                    return Err(write_error(error));
-                }
-            }
-
-            #[cfg(not(windows))]
-            {
-                return Err(write_error(error));
-            }
-        }
+        // A failed rename leaves the original file untouched.
+        fs::rename(&temp_path, &effective_path).map_err(write_error)?;
 
         Ok(())
     })();
@@ -1535,6 +1540,46 @@ mod tests {
 
         installer.uninstall(Harness::Cursor).unwrap();
         assert!(!hooks_path.exists());
+        cleanup(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_through_symlink_keeps_the_link() {
+        use std::os::unix::fs::symlink;
+
+        let home = temp_home("write-symlink");
+        let real = home.join("real.json");
+        fs::write(&real, "{}\n").unwrap();
+        let link = home.join("link.json");
+        symlink(&real, &link).unwrap();
+
+        write_file(&link, "{\"a\":1}\n").unwrap();
+
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_to_string(&real).unwrap(), "{\"a\":1}\n");
+        cleanup(&home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn new_files_are_created_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let home = temp_home("write-mode");
+        let path = home.join("sub/settings.json");
+
+        write_file(&path, "{}\n").unwrap();
+
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
         cleanup(&home);
     }
 }
