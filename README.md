@@ -183,6 +183,7 @@ HuskyNext-Rust/
 │   ├── ARCHITECTURE.md  # code map
 │   ├── INDEX.md         # documentation map
 │   ├── PROTOCOL.md      # HID protocol reference
+│   ├── STATE-READ-RESEARCH.md  # state-read feasibility research
 │   └── STATUS.md        # verification state
 ├── integrations/     # harness notification integration templates
 ├── Cargo.toml
@@ -203,7 +204,7 @@ Duplicated entries are grouped by path, interface and IDs. Vendor-specific devic
 
 When connecting, the application filters the candidates by vendor ID and product ID. The saved interface and Usage Page are used only when they still match a candidate. This keeps an old configuration usable after a firmware update changes those values.
 
-The device list is cached. A new scan runs only when a path becomes stale, when the user clicks **Detect again**, or during the manual connection flow. If a cached path is stale, the application rediscovers the devices once and retries the send. Permission errors do not trigger this cycle.
+The device list is cached. A new scan runs only at startup, when a path becomes stale, or when the user clicks **Detect again**; the manual setup searches only the cached list. If a cached path is stale, the application rediscovers the devices once and retries the send. Permission errors do not trigger this cycle.
 
 ### Automatic apply
 
@@ -211,7 +212,7 @@ Changes mark the state as dirty. A timer runs every 120 ms, which gives about 8 
 
 After the last change, the configuration is saved after a pause of about 450 ms.
 
-If an automatic send fails, the automatic apply pauses and the interface shows the error. The final state is sent when the user clicks **Try again** in the Lighting page title row, and that send saves the file immediately. The lighting state is saved only after a successful send; notification settings are saved immediately when they change.
+If an automatic send fails, the automatic apply pauses and the interface shows the error. The final state is sent when the user clicks **Try again** in the **Lighting** page title row, and that send saves the file immediately. The lighting state is saved only after a successful send; notification settings are saved immediately when they change.
 
 ### Configuration
 
@@ -235,7 +236,7 @@ The complete description is in [PROTOCOL.md](docs/PROTOCOL.md). In short:
 | Speed | offset `0x0B`, `0x04`–`0x00` (1=slow, 5=fast) |
 | Color | offsets `0x0E`, `0x0F` and `0x10` (R, G, B) |
 
-Every report carries the complete state. The keyboard does not answer and does not provide state readings in this protocol.
+Every report carries the complete state. The keyboard does not provide state readings: the input report it sends back after each output report only mirrors the packet that was sent (see [STATE-READ-RESEARCH.md](docs/STATE-READ-RESEARCH.md)).
 
 ## Quality
 

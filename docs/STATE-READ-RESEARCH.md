@@ -19,8 +19,8 @@ at the keyboard again.
   device does send an input report back on the same interface (see
   Results), but that payload mirrors the host's last output report
   instead of reporting device state.
-- The application only ever writes (`hidapi` `write`); there is no read
-  call anywhere in `src/`.
+- The application only ever writes to the HID device (`hidapi`
+  `write`); there is no HID read call anywhere in `src/`.
 - That conclusion originally came from reverse engineering the official
   software's **output** traffic. The software-side read paths have now
   been tested (see Results): feature reports return no data, control

@@ -183,6 +183,7 @@ HuskyNext-Rust/
 │   ├── ARCHITECTURE.md  # mapa do código
 │   ├── INDEX.md         # mapa da documentação
 │   ├── PROTOCOL.md      # referência do protocolo HID
+│   ├── STATE-READ-RESEARCH.md  # pesquisa sobre a leitura do estado
 │   └── STATUS.md        # estado de verificação
 ├── integrations/     # modelos de integração de notificação para harnesses
 ├── Cargo.toml
@@ -203,7 +204,7 @@ Entradas duplicadas são agrupadas por path, interface e IDs. Dispositivos vendo
 
 Ao conectar, o aplicativo filtra os candidatos por vendor ID e product ID. A interface e a Usage Page salvas são usadas apenas quando ainda correspondem a um candidato. Isso mantém uma configuração antiga utilizável depois que uma atualização de firmware muda esses valores.
 
-A lista de dispositivos fica em cache. Uma nova varredura ocorre apenas quando um path fica obsoleto, quando o usuário clica em **Detect again** ou durante o fluxo de conexão manual. Se um path em cache estiver obsoleto, o aplicativo redescobre os dispositivos uma vez e repete o envio. Erros de permissão não iniciam esse ciclo.
+A lista de dispositivos fica em cache. Uma nova varredura ocorre apenas na inicialização, quando um path fica obsoleto ou quando o usuário clica em **Detect again**; a configuração manual procura apenas na lista em cache. Se um path em cache estiver obsoleto, o aplicativo redescobre os dispositivos uma vez e repete o envio. Erros de permissão não iniciam esse ciclo.
 
 ### Aplicação automática
 
@@ -235,7 +236,7 @@ A descrição completa está em [PROTOCOL.md](docs/PROTOCOL.md). Em resumo:
 | Velocidade | offset `0x0B`, `0x04`–`0x00` (1=lenta, 5=rápida) |
 | Cor | offsets `0x0E`, `0x0F` e `0x10` (R, G, B) |
 
-Cada relatório carrega o estado completo. O teclado não responde e não fornece leitura de estado neste protocolo.
+Cada relatório carrega o estado completo. O teclado não fornece leitura de estado: o relatório de entrada que ele devolve após cada envio apenas espelha o pacote enviado (veja [STATE-READ-RESEARCH.md](docs/STATE-READ-RESEARCH.md)).
 
 ## Qualidade
 
