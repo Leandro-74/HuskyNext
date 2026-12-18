@@ -2086,14 +2086,60 @@ struct KeyboardPreview {
     effect: Effect,
 }
 
-/// One key slot in key units. `legend` is false for the lower half of the ISO Enter key.
+/// One key slot in key units: its bounding box, and whether it is the L-shaped ISO Enter.
 #[derive(Debug, Clone, Copy)]
 struct KeySlot {
     x: f32,
     y: f32,
     width: f32,
     height: f32,
-    legend: bool,
+    iso_enter: bool,
+}
+
+impl KeySlot {
+    /// The key outline, inset by `inset` pixels from its slot.
+    fn path(&self, origin: Point, unit: f32, inset: f32, radius: f32) -> canvas::Path {
+        let left = origin.x + self.x * unit;
+        let top = origin.y + self.y * unit;
+
+        if !self.iso_enter {
+            return canvas::Path::rounded_rectangle(
+                Point::new(left + inset, top + inset),
+                Size::new(
+                    self.width * unit - 2.0 * inset,
+                    self.height * unit - 2.0 * inset,
+                ),
+                radius.into(),
+            );
+        }
+
+        // The upper part spans the whole width; the lower part starts a quarter unit in.
+        let right = left + self.width * unit - inset;
+        let bottom = top + self.height * unit - inset;
+        let step_x = left + 0.25 * unit + inset;
+        let step_y = top + unit - inset;
+        let corners = [
+            Point::new(left + inset, top + inset),
+            Point::new(right, top + inset),
+            Point::new(right, bottom),
+            Point::new(step_x, bottom),
+            Point::new(step_x, step_y),
+            Point::new(left + inset, step_y),
+        ];
+
+        canvas::Path::new(|builder| {
+            let last = corners[corners.len() - 1];
+            builder.move_to(Point::new(
+                (last.x + corners[0].x) / 2.0,
+                (last.y + corners[0].y) / 2.0,
+            ));
+            for index in 0..corners.len() {
+                let next = corners[(index + 1) % corners.len()];
+                builder.arc_to(corners[index], next, radius);
+            }
+            builder.close();
+        })
+    }
 }
 
 const KEYBOARD_UNITS_WIDE: f32 = 18.25;
@@ -2107,7 +2153,7 @@ fn keyboard_layout() -> Vec<KeySlot> {
             y,
             width,
             height: 1.0,
-            legend: true,
+            iso_enter: false,
         }
     }
 
@@ -2139,14 +2185,13 @@ fn keyboard_layout() -> Vec<KeySlot> {
     tab_row.extend([1.0; 12]);
     push_row(&mut keys, top + 1.0, &tab_row);
 
-    // ISO Enter: an upper slot with the legend and a narrower slot reaching the home row.
-    keys.push(slot(13.5, top + 1.0, 1.5));
+    // ISO Enter: one L-shaped key spanning the tab and home rows.
     keys.push(KeySlot {
-        x: 13.75,
+        x: 13.5,
         y: top + 1.0,
-        width: 1.25,
+        width: 1.5,
         height: 2.0,
-        legend: false,
+        iso_enter: true,
     });
 
     let mut home_row = vec![1.75];
@@ -2244,33 +2289,20 @@ impl canvas::Program<Message> for KeyboardPreview {
         };
 
         for key in keyboard_layout() {
-            let slot_origin =
-                Point::new(keys_origin.x + key.x * unit, keys_origin.y + key.y * unit);
-            let slot_size = Size::new(key.width * unit, key.height * unit);
-
             if level > 0.0 {
-                frame.fill(
-                    &canvas::Path::rounded_rectangle(slot_origin, slot_size, (unit * 0.12).into()),
-                    glow,
-                );
+                frame.fill(&key.path(keys_origin, unit, 0.0, unit * 0.04), glow);
             }
 
-            frame.fill(
-                &canvas::Path::rounded_rectangle(
-                    Point::new(slot_origin.x + gap, slot_origin.y + gap),
-                    Size::new(slot_size.width - 2.0 * gap, slot_size.height - 2.0 * gap),
-                    (unit * 0.1).into(),
+            frame.fill(&key.path(keys_origin, unit, gap, unit * 0.1), cap);
+
+            frame.fill_rectangle(
+                Point::new(
+                    keys_origin.x + (key.x + 0.24) * unit,
+                    keys_origin.y + (key.y + 0.24) * unit,
                 ),
-                cap,
+                Size::new(unit * 0.26, (unit * 0.07).max(1.0)),
+                legend,
             );
-
-            if key.legend {
-                frame.fill_rectangle(
-                    Point::new(slot_origin.x + unit * 0.24, slot_origin.y + unit * 0.24),
-                    Size::new(unit * 0.26, (unit * 0.07).max(1.0)),
-                    legend,
-                );
-            }
         }
 
         vec![frame.into_geometry()]
