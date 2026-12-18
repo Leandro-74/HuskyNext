@@ -12,7 +12,7 @@ HuskyNext is a Rust desktop application that controls the Husky Sled keyboard li
 | Module | Responsibility |
 | --- | --- |
 | `src/lib.rs` | Library root re-exporting the modules below. |
-| `src/app.rs` | Iced interface, application state, device list, automatic send timer, and debounced configuration saving. |
+| `src/app.rs` | Iced interface, application state, device list, automatic send timer, debounced configuration saving, and the animated keyboard preview (effect animations approximated from the effect names). |
 | `src/color.rs` | HSV/RGB conversion and HEX parsing/formatting. |
 | `src/config.rs` | Reading and writing `~/.huskynext/config.json`, legacy flat-format compatibility, sanitization on load, and atomic writes. |
 | `src/device.rs` | HID enumeration, candidate discovery and selection, stale-path rediscovery, report validation, and writes through `hidapi`. |

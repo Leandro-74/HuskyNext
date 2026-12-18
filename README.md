@@ -28,7 +28,7 @@ The interface is built with iced. Settings live in a small JSON file, and every 
 
 - Control the color, brightness, speed and all 19 lighting effects.
 - Pick colors with a saturation/value square, a hue bar, HEX input or presets.
-- Choose brightness and speed from their five levels, and see the result on a drawn keyboard preview.
+- Choose brightness and speed from their five levels, and see the result on an animated keyboard preview. The animations approximate each effect from its name; the firmware's exact patterns are not documented.
 - Apply changes automatically at up to about 8 sends per second.
 - Send the color from the picker only when you release the mouse.
 - Save the configuration after a short pause in the adjustments.

@@ -28,7 +28,7 @@ A interface é construída com iced. As configurações ficam em um pequeno arqu
 
 - Controle a cor, o brilho, a velocidade e os 19 efeitos de iluminação.
 - Escolha cores com um quadrado de saturação/brilho, uma barra de matiz, entrada HEX ou presets.
-- Escolha o brilho e a velocidade entre os cinco níveis de cada um e veja o resultado em uma prévia desenhada do teclado.
+- Escolha o brilho e a velocidade entre os cinco níveis de cada um e veja o resultado em uma prévia animada do teclado. As animações aproximam cada efeito a partir do nome; os padrões exatos do firmware não são documentados.
 - Aplique alterações automaticamente a até cerca de 8 envios por segundo.
 - Envie a cor do seletor somente ao soltar o mouse.
 - Salve a configuração após uma breve pausa nos ajustes.

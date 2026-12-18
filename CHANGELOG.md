@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Animated keyboard preview on the Lighting page: every animated effect is approximated from its name and follows the selected speed and brightness, reactive effects simulate typing, and the animation only runs while the Lighting page shows an animated effect.
 - Project instructions (`AGENTS.md`) and a `docs/` documentation structure (`INDEX.md`, `ARCHITECTURE.md`, `STATUS.md`), with the protocol reference moved to `docs/PROTOCOL.md`.
 - Windows CI verification job running the same format, clippy, test, and release build checks as Linux.
 - Windows build-from-source documentation in both READMEs.

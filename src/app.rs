@@ -1,3 +1,4 @@
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 use iced::widget::{
@@ -79,6 +80,7 @@ const ALERT_PRESETS: [Rgb; 7] = [
     Rgb::new(0xA8, 0x55, 0xF7),
 ];
 const APPLY_INTERVAL: Duration = Duration::from_millis(120);
+const PREVIEW_FRAME: Duration = Duration::from_millis(33);
 const SAVE_DELAY: Duration = Duration::from_millis(450);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,6 +161,7 @@ enum Message {
     PickerReleased,
     Apply,
     AutoApplyTick,
+    PreviewTick(Instant),
     ResetDefaults,
     DismissNotice,
     Rescan,
@@ -205,6 +208,8 @@ pub struct App {
     notify_hex_errors: [Option<String>; 3],
     installer: Option<Installer>,
     harness_detected: [bool; 5],
+    preview_epoch: Instant,
+    preview_time: f32,
     logo: ImageHandle,
 }
 
@@ -348,6 +353,8 @@ impl App {
             notify_settings,
             installer,
             harness_detected,
+            preview_epoch: Instant::now(),
+            preview_time: 0.0,
             logo: ImageHandle::from_bytes(&include_bytes!("../assets/logo.png")[..]),
         }
     }
@@ -735,11 +742,23 @@ impl App {
             && self.config.device().is_some())
             || self.pending_save;
 
-        if needs_tick {
+        let auto_apply = if needs_tick {
             iced::time::every(APPLY_INTERVAL).map(|_| Message::AutoApplyTick)
         } else {
             Subscription::none()
-        }
+        };
+
+        // The preview only animates while it is visible and something can move.
+        let preview = if self.page == Page::Lighting
+            && effect_is_animated(self.state.effect)
+            && self.state.brightness > 0
+        {
+            iced::time::every(PREVIEW_FRAME).map(Message::PreviewTick)
+        } else {
+            Subscription::none()
+        };
+
+        Subscription::batch([auto_apply, preview])
     }
 
     fn rescan(&mut self) {
@@ -970,6 +989,11 @@ impl App {
                 self.apply(true);
             }
             Message::AutoApplyTick => self.auto_apply_tick(),
+            Message::PreviewTick(now) => {
+                // Wrapped hourly so the f32 clock keeps sub-millisecond precision.
+                let elapsed = now.saturating_duration_since(self.preview_epoch);
+                self.preview_time = (elapsed.as_secs_f64() % 3600.0) as f32;
+            }
             Message::ResetDefaults => {
                 self.state = KeyboardState::default();
                 self.picker_hsv = Hsv::from_rgb(self.state.color);
@@ -1173,7 +1197,7 @@ impl App {
     }
 
     fn keyboard_stage(&self) -> Element<'_, Message> {
-        let animated = !matches!(self.state.effect, Effect::Static | Effect::Off);
+        let animated = effect_is_animated(self.state.effect);
         let detail = if self.state.effect == Effect::Off {
             "Lighting is off".to_string()
         } else if animated {
@@ -1210,7 +1234,9 @@ impl App {
                 canvas::Canvas::new(KeyboardPreview {
                     color: self.state.color,
                     brightness: self.state.brightness,
+                    speed: self.state.speed,
                     effect: self.state.effect,
+                    time: self.preview_time,
                 })
                 .width(Length::Fixed(KEYBOARD_WIDTH))
                 .height(Length::Fixed(KEYBOARD_HEIGHT)),
@@ -1248,7 +1274,7 @@ impl App {
         ]
         .spacing(10);
 
-        let animated = !matches!(self.state.effect, Effect::Static | Effect::Off);
+        let animated = effect_is_animated(self.state.effect);
         let mut speed_header = row![section_label("Speed"), Space::new().width(Length::Fill)]
             .align_y(Alignment::Center);
         if !animated {
@@ -2078,12 +2104,247 @@ fn picker_hue() -> Rectangle {
     )
 }
 
-/// A drawing of the Husky Sled (TKL, ABNT2) lit with the current color and brightness.
+/// A drawing of the Husky Sled (TKL, ABNT2) lit with the current state.
+///
+/// Animated effects are approximations made from the effect names; the firmware's exact
+/// patterns are not documented.
 #[derive(Debug, Clone, Copy)]
 struct KeyboardPreview {
     color: Rgb,
     brightness: u8,
+    speed: u8,
     effect: Effect,
+    /// Seconds since the preview clock started.
+    time: f32,
+}
+
+fn effect_is_animated(effect: Effect) -> bool {
+    !matches!(effect, Effect::Static | Effect::Off)
+}
+
+/// Animation rate multiplier for each speed level (1 = slowest, 5 = fastest).
+fn speed_pace(speed: u8) -> f32 {
+    match speed {
+        0 | 1 => 0.45,
+        2 => 0.65,
+        3 => 0.9,
+        4 => 1.2,
+        _ => 1.6,
+    }
+}
+
+static KEYBOARD: LazyLock<Vec<KeySlot>> = LazyLock::new(keyboard_layout);
+
+const KEYBOARD_CENTER: (f32, f32) = (KEYBOARD_UNITS_WIDE / 2.0, KEYBOARD_UNITS_HIGH / 2.0);
+/// Seconds between simulated key presses for the reactive effects.
+const PRESS_INTERVAL: f32 = 0.3;
+/// How long a key press stays visible, in effect seconds (scaled by the speed).
+const PRESS_FADE: f32 = 1.0;
+const BLOOM_FADE: f32 = 1.6;
+
+/// A key press simulated so the reactive effects show something without typing.
+#[derive(Debug, Clone, Copy)]
+struct Press {
+    key: usize,
+    x: f32,
+    y: f32,
+    /// Seconds since the press, already scaled by the speed.
+    age: f32,
+}
+
+fn simulated_presses(keys: &[KeySlot], time: f32, pace: f32) -> Vec<Press> {
+    let window = BLOOM_FADE / pace;
+    let latest = (time / PRESS_INTERVAL).floor() as i64;
+    let count = (window / PRESS_INTERVAL).ceil() as i64 + 1;
+
+    (latest - count..=latest)
+        .filter(|step| *step >= 0)
+        .filter_map(|step| {
+            let age = time - step as f32 * PRESS_INTERVAL;
+            if !(0.0..window).contains(&age) {
+                return None;
+            }
+            let key = (noise(step as u32) * keys.len() as f32) as usize % keys.len();
+            let (x, y) = keys[key].center();
+            Some(Press {
+                key,
+                x,
+                y,
+                age: age * pace,
+            })
+        })
+        .collect()
+}
+
+/// A stable pseudo-random value in `0.0..1.0` for a seed.
+fn noise(seed: u32) -> f32 {
+    let mut value = seed.wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
+    value ^= value >> 16;
+    value = value.wrapping_mul(0x7FEB_352D);
+    value ^= value >> 15;
+    value = value.wrapping_mul(0x846C_A68B);
+    value ^= value >> 16;
+    (value >> 8) as f32 / (1u32 << 24) as f32
+}
+
+fn hue_color(hue: f32) -> Color {
+    iced_color(
+        Hsv {
+            h: hue.rem_euclid(360.0),
+            s: 1.0,
+            v: 1.0,
+        }
+        .to_rgb(),
+    )
+}
+
+/// 1.0 on a ring of `radius`, fading to 0.0 at `width` away from it.
+fn ring(distance: f32, radius: f32, width: f32) -> f32 {
+    (1.0 - (distance - radius).abs() / width).clamp(0.0, 1.0)
+}
+
+fn strongest(presses: &[Press], light: impl Fn(&Press) -> f32) -> f32 {
+    presses.iter().map(light).fold(0.0, f32::max)
+}
+
+/// The color and intensity (0.0–1.0) of one key at the current moment of an effect.
+fn key_light(
+    effect: Effect,
+    base: Color,
+    time: f32,
+    pace: f32,
+    presses: &[Press],
+    index: usize,
+    key: &KeySlot,
+) -> (Color, f32) {
+    let (x, y) = key.center();
+    let t = time * pace;
+    let seed = index as u32;
+    let (center_x, center_y) = KEYBOARD_CENTER;
+    let from_center = (x - center_x).hypot(y - center_y);
+
+    match effect {
+        Effect::Off => (base, 0.0),
+        Effect::Static => (base, 1.0),
+        // A rainbow moving across the keyboard from left to right.
+        Effect::Wave => (hue_color(x * 20.0 - t * 120.0), 1.0),
+        // The color sweeps in from the left, then out the same way.
+        Effect::Blinds => {
+            let cycle = (t * 0.35).rem_euclid(2.0);
+            let front = cycle.fract() * (KEYBOARD_UNITS_WIDE + 2.0) - 1.0;
+            let covered = (front - x + 0.5).clamp(0.0, 1.0);
+            (base, if cycle < 1.0 { covered } else { 1.0 - covered })
+        }
+        // Rainbow rings spreading out from the center.
+        Effect::Diffusion => (hue_color(from_center * 25.0 - t * 150.0), 1.0),
+        // The whole keyboard cycles through the spectrum.
+        Effect::Neon => (hue_color(t * 60.0), 1.0),
+        Effect::Breathing => (base, 0.5 - 0.5 * (t * std::f32::consts::TAU / 2.5).cos()),
+        // Pressed keys light up and fade.
+        Effect::Reactive => (
+            base,
+            strongest(presses, |press| {
+                if press.key == index {
+                    1.0 - press.age / PRESS_FADE
+                } else {
+                    0.0
+                }
+            }),
+        ),
+        // Random keys flash and fade like drops.
+        Effect::Raindrop => {
+            let period = 2.5 + noise(seed) * 4.0;
+            let phase = (t + noise(seed ^ 0xA5A5) * period).rem_euclid(period);
+            (base, if phase < 0.9 { 1.0 - phase / 0.9 } else { 0.0 })
+        }
+        // A press lights its row, spreading sideways from the key.
+        Effect::LineReactive => (
+            base,
+            strongest(presses, |press| {
+                if (y - press.y).abs() < 0.5 && press.age < PRESS_FADE {
+                    let reach = press.age * 12.0;
+                    (reach - (x - press.x).abs() + 0.5).clamp(0.0, 1.0)
+                        * (1.0 - press.age / PRESS_FADE)
+                } else {
+                    0.0
+                }
+            }),
+        ),
+        // Random keys twinkle on and off.
+        Effect::Starry => {
+            let period = 1.5 + noise(seed) * 2.5;
+            let phase = (t + noise(seed ^ 0x5A5A) * period).rem_euclid(period);
+            let twinkle = if phase < 0.6 {
+                (std::f32::consts::PI * phase / 0.6).sin()
+            } else {
+                0.0
+            };
+            (base, twinkle)
+        }
+        // A ring opens out from each press.
+        Effect::Blooming => (
+            base,
+            strongest(presses, |press| {
+                let distance = (x - press.x).hypot(y - press.y);
+                ring(distance, press.age * 7.0, 0.9) * (1.0 - press.age / BLOOM_FADE).max(0.0)
+            }),
+        ),
+        // A rainbow falling from the top row to the bottom.
+        Effect::Cascade => (hue_color(y * 50.0 - t * 120.0), 1.0),
+        // A rainbow turning around the center of the keyboard.
+        Effect::Rainbow => (
+            hue_color((y - center_y).atan2(x - center_x).to_degrees() + t * 90.0),
+            1.0,
+        ),
+        // Every key in its own color, drifting through the spectrum.
+        Effect::Cartoon => (
+            hue_color(noise(seed) * 360.0 + t * 40.0 * (0.5 + noise(seed ^ 0x3C3C))),
+            1.0,
+        ),
+        // Drops falling down each column with a fading tail.
+        Effect::RainScene => {
+            let column = x.floor().max(0.0) as u32;
+            let span = KEYBOARD_UNITS_HIGH + 3.0;
+            let velocity = 3.0 + noise(column + 100) * 3.0;
+            let head = (t * velocity + noise(column + 200) * span).rem_euclid(span) - 1.5;
+            let tail = head - y;
+            (
+                base,
+                if (0.0..2.5).contains(&tail) {
+                    1.0 - tail / 2.5
+                } else {
+                    0.0
+                },
+            )
+        }
+        // A bar of light sweeping left and right.
+        Effect::Scan => {
+            let sweep = (t * 0.5).rem_euclid(2.0);
+            let progress = if sweep < 1.0 { sweep } else { 2.0 - sweep };
+            let position = progress * (KEYBOARD_UNITS_WIDE + 2.0) - 1.0;
+            (base, (1.0 - (x - position).abs() / 1.6).clamp(0.0, 1.0))
+        }
+        // Everything lit; pressed keys go dark and light up again.
+        Effect::SingleOff => (
+            base,
+            1.0 - strongest(presses, |press| {
+                if press.key == index {
+                    1.0 - press.age / PRESS_FADE
+                } else {
+                    0.0
+                }
+            }),
+        ),
+        // A slow, diagonal flow through part of the spectrum.
+        Effect::Flow => (hue_color((x + y) * 8.0 - t * 60.0), 1.0),
+    }
+}
+
+fn uses_presses(effect: Effect) -> bool {
+    matches!(
+        effect,
+        Effect::Reactive | Effect::LineReactive | Effect::Blooming | Effect::SingleOff
+    )
 }
 
 /// One key slot in key units: its bounding box, and whether it is the L-shaped ISO Enter.
@@ -2097,6 +2358,10 @@ struct KeySlot {
 }
 
 impl KeySlot {
+    fn center(&self) -> (f32, f32) {
+        (self.x + self.width / 2.0, self.y + self.height / 2.0)
+    }
+
     /// The key outline, inset by `inset` pixels from its slot.
     fn path(&self, origin: Point, unit: f32, inset: f32, radius: f32) -> canvas::Path {
         let left = origin.x + self.x * unit;
@@ -2261,7 +2526,14 @@ impl canvas::Program<Message> for KeyboardPreview {
                 f32::from(self.brightness.min(MAX_BRIGHTNESS)) / f32::from(MAX_BRIGHTNESS);
             0.3 + 0.7 * fraction
         };
-        let light = iced_color(self.color);
+        let base = iced_color(self.color);
+        let pace = speed_pace(self.speed);
+        let keys = &*KEYBOARD;
+        let presses = if uses_presses(self.effect) {
+            simulated_presses(keys, self.time, pace)
+        } else {
+            Vec::new()
+        };
 
         frame.fill(
             &canvas::Path::rounded_rectangle(
@@ -2277,23 +2549,26 @@ impl canvas::Program<Message> for KeyboardPreview {
             origin.y + CASE_MARGIN_UNITS * unit,
         );
         let gap = unit * 0.11;
-        let glow = Color {
-            a: 0.7 * level,
-            ..light
-        };
-        let cap = mix(C_KEYCAP, light, 0.12 * level);
-        let legend = if level > 0.0 {
-            mix(C_KEYCAP, light, 0.5 + 0.5 * level)
-        } else {
-            C_LEGEND_UNLIT
-        };
 
-        for key in keyboard_layout() {
-            if level > 0.0 {
-                frame.fill(&key.path(keys_origin, unit, 0.0, unit * 0.04), glow);
+        for (index, key) in keys.iter().enumerate() {
+            let (light, intensity) =
+                key_light(self.effect, base, self.time, pace, &presses, index, key);
+            let lit = (level * intensity).clamp(0.0, 1.0);
+
+            if lit > 0.01 {
+                frame.fill(
+                    &key.path(keys_origin, unit, 0.0, unit * 0.04),
+                    Color {
+                        a: 0.7 * lit,
+                        ..light
+                    },
+                );
             }
 
-            frame.fill(&key.path(keys_origin, unit, gap, unit * 0.1), cap);
+            frame.fill(
+                &key.path(keys_origin, unit, gap, unit * 0.1),
+                mix(C_KEYCAP, light, 0.12 * lit),
+            );
 
             frame.fill_rectangle(
                 Point::new(
@@ -2301,7 +2576,7 @@ impl canvas::Program<Message> for KeyboardPreview {
                     keys_origin.y + (key.y + 0.24) * unit,
                 ),
                 Size::new(unit * 0.26, (unit * 0.07).max(1.0)),
-                legend,
+                mix(C_LEGEND_UNLIT, light, (lit * 1.4).min(1.0)),
             );
         }
 
@@ -3050,6 +3325,80 @@ mod tests {
             error.detail,
             Some("Enter a non-negative integer or leave it blank.")
         );
+    }
+
+    #[test]
+    fn keyboard_layout_is_a_tkl_with_one_iso_enter() {
+        let keys = keyboard_layout();
+        // 87 ANSI TKL keys, plus the two extra ABNT2 keys.
+        assert_eq!(keys.len(), 89);
+        assert_eq!(keys.iter().filter(|key| key.iso_enter).count(), 1);
+        for key in &keys {
+            assert!(key.x >= 0.0 && key.x + key.width <= KEYBOARD_UNITS_WIDE + f32::EPSILON);
+            assert!(key.y >= 0.0 && key.y + key.height <= KEYBOARD_UNITS_HIGH + f32::EPSILON);
+        }
+    }
+
+    #[test]
+    fn noise_stays_in_unit_range_and_is_stable() {
+        for seed in 0..10_000 {
+            let value = noise(seed);
+            assert!((0.0..1.0).contains(&value), "seed {seed} gave {value}");
+            assert_eq!(value, noise(seed));
+        }
+    }
+
+    #[test]
+    fn speed_pace_increases_with_the_level() {
+        let paces: Vec<f32> = (MIN_SPEED..=MAX_SPEED).map(speed_pace).collect();
+        assert!(paces.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn simulated_presses_stay_within_the_fade_window() {
+        let keys = keyboard_layout();
+        let pace = speed_pace(DEFAULT_SPEED);
+        let presses = simulated_presses(&keys, 12.34, pace);
+        assert!(!presses.is_empty());
+        for press in presses {
+            assert!(press.key < keys.len());
+            assert!((0.0..BLOOM_FADE).contains(&press.age));
+        }
+    }
+
+    #[test]
+    fn key_light_intensity_stays_in_range_for_every_effect() {
+        let keys = keyboard_layout();
+        let base = Color::WHITE;
+        for effect in Effect::ALL {
+            for step in 0..40 {
+                let time = step as f32 * 0.37;
+                let pace = speed_pace(1 + (step % 5) as u8);
+                let presses = simulated_presses(&keys, time, pace);
+                for (index, key) in keys.iter().enumerate() {
+                    let (_, intensity) = key_light(effect, base, time, pace, &presses, index, key);
+                    assert!(
+                        (0.0..=1.0).contains(&intensity),
+                        "{effect:?} gave {intensity} at {time}s"
+                    );
+                    match effect {
+                        Effect::Static => assert_eq!(intensity, 1.0),
+                        Effect::Off => assert_eq!(intensity, 0.0),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn only_static_and_off_are_still() {
+        for effect in Effect::ALL {
+            assert_eq!(
+                effect_is_animated(effect),
+                !matches!(effect, Effect::Static | Effect::Off)
+            );
+        }
     }
 
     #[test]
