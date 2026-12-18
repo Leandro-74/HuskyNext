@@ -1210,10 +1210,11 @@ impl App {
         let detail = if self.state.effect == Effect::Off {
             "Lighting is off".to_string()
         } else if animated {
+            // One fact per line, so wider fonts do not break a line in the middle.
             format!(
-                "{}% brightness · {} speed",
+                "{}% brightness\n{} speed",
                 brightness_percent(self.state.brightness),
-                speed_label(self.state.speed).to_lowercase()
+                speed_label(self.state.speed)
             )
         } else {
             format!("{}% brightness", brightness_percent(self.state.brightness))
