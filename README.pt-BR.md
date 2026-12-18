@@ -236,7 +236,7 @@ A descrição completa está em [PROTOCOL.md](docs/PROTOCOL.md). Em resumo:
 | Velocidade | offset `0x0B`, `0x04`–`0x00` (1=lenta, 5=rápida) |
 | Cor | offsets `0x0E`, `0x0F` e `0x10` (R, G, B) |
 
-Cada relatório carrega o estado completo. O teclado não fornece leitura de estado: o relatório de entrada que ele devolve após cada envio apenas espelha o pacote enviado (veja [STATE-READ-RESEARCH.md](docs/STATE-READ-RESEARCH.md)).
+Cada relatório carrega o estado completo. O teclado não oferece nenhuma forma conhecida de ler o estado: o relatório de entrada que ele devolve após cada envio apenas espelha o pacote enviado (veja [STATE-READ-RESEARCH.md](docs/STATE-READ-RESEARCH.md)).
 
 ## Qualidade
 

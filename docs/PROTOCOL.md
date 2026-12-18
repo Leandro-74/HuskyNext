@@ -16,7 +16,7 @@ Technical description of the USB HID protocol used by HuskyNext to control the l
 | Byte order | Little-endian |
 | State | Every report carries the complete state (effect + brightness + speed + RGB) |
 
-The application talks to the device through `hidapi` with `write` only. The keyboard answers each output report with an input report (Report ID `0x04`, 64 bytes) that mirrors the packet byte for byte, so it carries no device state; the application does not read it (see [STATE-READ-RESEARCH.md](STATE-READ-RESEARCH.md)). The implementation is in `src/device.rs` and `src/protocol.rs`.
+The application talks to the device through `hidapi` with `write` only. The keyboard answers each output report with an input report (Report ID `0x04`, 64 bytes) that mirrors valid lighting packets byte for byte, so it carries no device state; the application does not read it (see [STATE-READ-RESEARCH.md](STATE-READ-RESEARCH.md)). The implementation is in `src/device.rs` and `src/protocol.rs`.
 
 ## 2. Device identification
 

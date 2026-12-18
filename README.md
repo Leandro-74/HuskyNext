@@ -236,7 +236,7 @@ The complete description is in [PROTOCOL.md](docs/PROTOCOL.md). In short:
 | Speed | offset `0x0B`, `0x04`–`0x00` (1=slow, 5=fast) |
 | Color | offsets `0x0E`, `0x0F` and `0x10` (R, G, B) |
 
-Every report carries the complete state. The keyboard does not provide state readings: the input report it sends back after each output report only mirrors the packet that was sent (see [STATE-READ-RESEARCH.md](docs/STATE-READ-RESEARCH.md)).
+Every report carries the complete state. The keyboard offers no known way to read its state: the input report it sends back after each output report only mirrors the packet that was sent (see [STATE-READ-RESEARCH.md](docs/STATE-READ-RESEARCH.md)).
 
 ## Quality
 
