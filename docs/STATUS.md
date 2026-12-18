@@ -4,7 +4,7 @@ Living state of the project. Rewritten at the end of each session; not an append
 
 ## Current state
 
-- The interface redesign (issue #15) and the first version of the animated keyboard preview (issue #16) were merged from `gui/redesign-refined` through `beta` into `main` at `830250f` (2026-12-18); the push-triggered CI on `main` (run 50318623187, Linux and Windows, Rust 1.88.0 and stable) passes. `beta` was then moved to `main` for the next cycle; `gui/redesign-refined` is kept as the base for the animation corrections.
+- The interface redesign (issue #15) and the first version of the animated keyboard preview (issue #16) were merged from `gui/redesign-refined` through `beta` into `main` at `830250f` (2026-12-18); the push-triggered CI on `main` (run 50318623187, Linux and Windows, Rust 1.88.0 and stable) passes. `beta` was then moved to `main` for the next cycle and `gui/redesign-refined` was deleted; follow-up work, including the animation corrections, goes directly to `beta`.
   - Redesign: neutral dark theme, a drawn Husky Sled (TKL, ABNT2) preview with a summary, effect grid first, segmented brightness and speed controls, a color column (picker, HEX field, presets) instead of RGB sliders, a collapsible manual device setup, and the udev help shown only on Linux. The minimum window size is 1000 × 640 so labels do not wrap.
   - Behavior did not change: automatic-apply timing, configuration saving, device selection, and notification settings work as before. Clicking the already-selected brightness or speed level no longer resends or saves.
   - The pre-merge review gate ran read-only rounds over the interface state, the preview and animation code, and documentation against code, then two rounds over the fix deltas; the last round found nothing. Confirmed fixes: the redundant resend above, labels wrapping at the minimum window size, and documentation statements about the device's input report, device rescans, and the udev help. Non-blocking findings became issues #17, #18, and #19; two animation defects were recorded on #16.
@@ -48,7 +48,7 @@ Feature-specific verification:
 
 ## Next steps
 
-- Correct the effect animations from the user's recorded per-effect specification (issue #16), on `gui/redesign-refined` or a new branch from `beta`.
+- Correct the effect animations from the user's recorded per-effect specification (issue #16), directly on `beta`.
 - Physical-button phase for issue #14 following `docs/STATE-READ-RESEARCH.md`: passively listen while changing state via the physical buttons, then run the post-change solicitation probes before restoring the saved state. Only if readable state exists, open the follow-up design issue (`--read` diagnostic and on-demand GUI sync); otherwise record the tested write-only conclusion in `docs/PROTOCOL.md` and close #14.
 - Live verification with a real harness turn (Claude Code, Codex, or Cursor event delivered end to end to the keyboard).
 - Follow-up issues #10–#13, #17 (Notifications warning versus the saved file), #18 (pause the preview while minimized), and #19 (reselecting the current effect resends).
