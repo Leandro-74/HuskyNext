@@ -944,13 +944,20 @@ impl App {
                 self.state.effect = effect;
                 self.mark_dirty();
             }
+            // Clicking the selected segment again must not resend or save.
             Message::BrightnessChanged(brightness) => {
-                self.state.brightness = brightness.min(MAX_BRIGHTNESS);
-                self.mark_dirty();
+                let brightness = brightness.min(MAX_BRIGHTNESS);
+                if brightness != self.state.brightness {
+                    self.state.brightness = brightness;
+                    self.mark_dirty();
+                }
             }
             Message::SpeedChanged(speed) => {
-                self.state.speed = speed.clamp(MIN_SPEED, MAX_SPEED);
-                self.mark_dirty();
+                let speed = speed.clamp(MIN_SPEED, MAX_SPEED);
+                if speed != self.state.speed {
+                    self.state.speed = speed;
+                    self.mark_dirty();
+                }
             }
             Message::HexChanged(value) => {
                 self.hex_input = value;
@@ -3272,6 +3279,62 @@ fn notice_style(color: Color) -> ContainerStyle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An app with default settings that never reads the disk or the HID bus.
+    fn offline_app() -> App {
+        let config = Config::default();
+        let state = config.keyboard_state();
+        App {
+            page: Page::Lighting,
+            config,
+            state,
+            picker_hsv: Hsv::from_rgb(state.color),
+            picker_active: false,
+            picker_changed: false,
+            hex_input: state.color.to_hex(),
+            hex_error: None,
+            candidates: Vec::new(),
+            show_all_devices: false,
+            dirty: false,
+            auto_apply_paused: false,
+            pending_save: false,
+            save_ready_at: None,
+            notice: None,
+            manual_open: false,
+            manual_vid: String::new(),
+            manual_pid: String::new(),
+            manual_iface: String::new(),
+            manual_usage: String::new(),
+            notify_settings: NotifySettings::default(),
+            notify_hex_inputs: Default::default(),
+            notify_hex_errors: [None, None, None],
+            installer: None,
+            harness_detected: [false; 5],
+            preview_epoch: Instant::now(),
+            preview_time: 0.0,
+            logo: ImageHandle::from_bytes(&include_bytes!("../assets/logo.png")[..]),
+        }
+    }
+
+    #[test]
+    fn reselecting_the_current_level_does_not_resend() {
+        let mut app = offline_app();
+        let brightness = app.state.brightness;
+        let speed = app.state.speed;
+
+        app.update(Message::BrightnessChanged(brightness));
+        app.update(Message::SpeedChanged(speed));
+        assert!(!app.dirty);
+
+        app.update(Message::BrightnessChanged(brightness - 1));
+        assert!(app.dirty);
+        assert_eq!(app.state.brightness, brightness - 1);
+
+        app.dirty = false;
+        app.update(Message::SpeedChanged(MIN_SPEED));
+        assert!(app.dirty);
+        assert_eq!(app.state.speed, MIN_SPEED);
+    }
 
     #[test]
     fn parse_manual_device_accepts_valid_ids() {
