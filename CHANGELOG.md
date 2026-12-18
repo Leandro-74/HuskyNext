@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Redesigned interface: a neutral dark theme without colored chrome, segmented controls for the five brightness and speed levels, effect selection ahead of the other controls, a keyboard preview that reflects the current color and brightness, quieter notices, a collapsible manual device setup, and the udev permission help shown only on Linux. The RGB channel sliders were removed in favor of the picker, the HEX field, and the presets.
 - Harness integration examples call `huskynext --hook ...` directly, matching the entries installed by the application.
 - Codex `notify` changes preserve and restore an existing user value when the harness is disabled.
 
