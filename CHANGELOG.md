@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Animated keyboard preview on the Lighting page: every animated effect is approximated from its name and follows the selected speed and brightness, reactive effects simulate typing, and the animation only runs while the Lighting page shows an animated effect with brightness above 0.
 - Project instructions (`AGENTS.md`) and a `docs/` documentation structure (`INDEX.md`, `ARCHITECTURE.md`, `STATUS.md`), with the protocol reference moved to `docs/PROTOCOL.md`.
 - Windows CI verification job running the same format, clippy, test, and release build checks as Linux.
 - Windows build-from-source documentation in both READMEs.
@@ -19,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Redesigned interface: a neutral dark theme without colored chrome, segmented controls for the five brightness and speed levels, effect selection ahead of the other controls, a keyboard preview that reflects the current color and brightness, quieter notices, a collapsible manual device setup, and the udev permission help shown only on Linux. The RGB channel sliders were removed in favor of the picker, the HEX field, and the presets. The minimum window width grew from 900 to 1000 px so the effect labels and the preview summary fit without wrapping.
 - Harness integration examples call `huskynext --hook ...` directly, matching the entries installed by the application.
 - Codex `notify` changes preserve and restore an existing user value when the harness is disabled.
 

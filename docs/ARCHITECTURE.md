@@ -12,7 +12,7 @@ HuskyNext is a Rust desktop application that controls the Husky Sled keyboard li
 | Module | Responsibility |
 | --- | --- |
 | `src/lib.rs` | Library root re-exporting the modules below. |
-| `src/app.rs` | Iced interface, application state, device list, automatic send timer, and debounced configuration saving. |
+| `src/app.rs` | Iced interface, application state, device list, automatic send timer, debounced configuration saving, and the animated keyboard preview (effect animations approximated from the effect names). |
 | `src/color.rs` | HSV/RGB conversion and HEX parsing/formatting. |
 | `src/config.rs` | Reading and writing `~/.huskynext/config.json`, legacy flat-format compatibility, sanitization on load, and atomic writes. |
 | `src/device.rs` | HID enumeration, candidate discovery and selection, stale-path rediscovery, report validation, and writes through `hidapi`. |
@@ -23,7 +23,7 @@ HuskyNext is a Rust desktop application that controls the Husky Sled keyboard li
 
 ## Invariants
 
-- Every HID output report carries the complete lighting state (effect, brightness, speed, and RGB) in 64 bytes; the keyboard never replies. See `docs/PROTOCOL.md`.
+- Every HID output report carries the complete lighting state (effect, brightness, speed, and RGB) in 64 bytes; the application only writes, and the input report the keyboard sends back mirrors the packet without carrying state. See `docs/PROTOCOL.md`.
 - Invalid saved values are sanitized before any send: unknown effects become Static, brightness is clamped to 0–100%, and speed to levels 1–5.
 - When a device is saved, `--test`, `--notify`/`--hook` alerts, and normal sends only use that device; if it is missing, the send fails instead of targeting another device.
 - The configuration is written atomically. The lighting state is only saved after a successful send; notification settings are saved immediately when changed.

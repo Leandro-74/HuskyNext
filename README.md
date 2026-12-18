@@ -27,7 +27,8 @@ The interface is built with iced. Settings live in a small JSON file, and every 
 ## Features
 
 - Control the color, brightness, speed and all 19 lighting effects.
-- Pick colors with a saturation/value square, a hue bar, HEX input, RGB channels or presets.
+- Pick colors with a saturation/value square, a hue bar, HEX input or presets.
+- Choose brightness and speed from their five levels, and see the result on an animated keyboard preview. The animations approximate each effect from its name; the firmware's exact patterns are not documented.
 - Apply changes automatically at up to about 8 sends per second.
 - Send the color from the picker only when you release the mouse.
 - Save the configuration after a short pause in the adjustments.
@@ -126,7 +127,7 @@ The application opens with four pages: **Lighting**, **Connection**, **Notificat
 3. Click **Detect again** if the list is empty.
 4. Click **Test** on a device. The keyboard should turn purple (`#8835E9`) at 100%.
 5. Click **Use this device** to save the vendor ID, product ID, interface and Usage Page.
-6. Open the **Lighting** page and adjust the color, brightness, speed or effect.
+6. Adjust the color, brightness, speed or effect on the **Lighting** page, which opens when you click **Use this device**.
 
 The configuration is stored in `~/.huskynext/config.json`. To reset it, close the application and remove that file. **Forget device** removes only the device link and keeps the lighting settings.
 
@@ -148,7 +149,7 @@ The options follow this priority: `--help`, `--version`, `--list`, `--hook`, `--
 
 ## Harness notifications
 
-Open the **Notifications** page and enable a harness. HuskyNext looks for the harness configuration directory (or its executable on `PATH`), installs or updates the integration automatically, and records the choice. Disabling the harness removes only the HuskyNext integration and preserves unrelated user settings. At startup, enabled harnesses that are detected have missing integrations restored automatically. No harness is enabled by default. Turning notifications off on the same page silences every alert; an alert with a harness source also requires that harness to be enabled, while a plain `--notify` without `--from` only follows the master switch.
+Open the **Notifications** page and enable a harness. HuskyNext looks for the harness configuration directory (or its executable on `PATH`), installs or updates the integration automatically, and records the choice. Disabling the harness removes only the HuskyNext integration and preserves unrelated user settings. At startup, enabled harnesses that are detected have missing integrations restored automatically. No harness is enabled by default. Turning **Keyboard alerts** off on the same page silences every alert; an alert with a harness source also requires that harness to be enabled, while a plain `--notify` without `--from` only follows the master switch.
 
 - **OpenCode**: writes `~/.config/opencode/plugins/huskynext.ts`. It alerts on turn completion, execution failure, permission asked, and form created events.
 - **Antigravity**: merges a `huskynext` entry into `~/.gemini/config/hooks.json`. It alerts on `ask_question`, on a clean stop, and on `ERROR` termination.
@@ -182,6 +183,7 @@ HuskyNext-Rust/
 │   ├── ARCHITECTURE.md  # code map
 │   ├── INDEX.md         # documentation map
 │   ├── PROTOCOL.md      # HID protocol reference
+│   ├── STATE-READ-RESEARCH.md  # state-read feasibility research
 │   └── STATUS.md        # verification state
 ├── integrations/     # harness notification integration templates
 ├── Cargo.toml
@@ -202,15 +204,15 @@ Duplicated entries are grouped by path, interface and IDs. Vendor-specific devic
 
 When connecting, the application filters the candidates by vendor ID and product ID. The saved interface and Usage Page are used only when they still match a candidate. This keeps an old configuration usable after a firmware update changes those values.
 
-The device list is cached. A new scan runs only when a path becomes stale, when the user clicks **Detect again**, or during the manual connection flow. If a cached path is stale, the application rediscovers the devices once and retries the send. Permission errors do not trigger this cycle.
+The device list is cached. A new scan runs only at startup, when a path becomes stale, or when the user clicks **Detect again**; the manual setup searches only the cached list. If a cached path is stale, the application rediscovers the devices once and retries the send. Permission errors do not trigger this cycle.
 
 ### Automatic apply
 
 Changes mark the state as dirty. A timer runs every 120 ms, which gives about 8 sends per second. The color picker is the exception: its color is sent when the mouse is released, not on every movement.
 
-After the last change, the configuration is saved after a pause of about 450 ms. A manual **Apply** sends the state and saves the file immediately.
+After the last change, the configuration is saved after a pause of about 450 ms.
 
-If an automatic send fails, the automatic apply pauses and the interface shows the error. The final state is sent when the user clicks **Try again**. The lighting state is saved only after a successful send; notification settings are saved immediately when they change.
+If an automatic send fails, the automatic apply pauses and the interface shows the error. The final state is sent when the user clicks **Try again** in the **Lighting** page title row, and that send saves the file immediately. The lighting state is saved only after a successful send; notification settings are saved immediately when they change.
 
 ### Configuration
 
@@ -234,7 +236,7 @@ The complete description is in [PROTOCOL.md](docs/PROTOCOL.md). In short:
 | Speed | offset `0x0B`, `0x04`–`0x00` (1=slow, 5=fast) |
 | Color | offsets `0x0E`, `0x0F` and `0x10` (R, G, B) |
 
-Every report carries the complete state. The keyboard does not answer and does not provide state readings in this protocol.
+Every report carries the complete state. The keyboard offers no known way to read its state: the input report it sends back after each output report only mirrors the packet that was sent (see [STATE-READ-RESEARCH.md](docs/STATE-READ-RESEARCH.md)).
 
 ## Quality
 
