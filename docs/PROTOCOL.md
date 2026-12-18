@@ -9,14 +9,14 @@ Technical description of the USB HID protocol used by HuskyNext to control the l
 | Item | Value |
 | --- | --- |
 | Bus | USB HID |
-| Direction | Host to device (write only) |
+| Direction | Host to device (the application only writes) |
 | Report type | Output (`SET_REPORT`) |
 | Report ID | `0x04` |
 | Report size | 64 bytes (including the Report ID) |
 | Byte order | Little-endian |
 | State | Every report carries the complete state (effect + brightness + speed + RGB) |
 
-The application talks to the device through `hidapi` with `write` only. The keyboard does not send input reports or responses for this protocol. The implementation is in `src/device.rs` and `src/protocol.rs`.
+The application talks to the device through `hidapi` with `write` only. The keyboard answers each output report with an input report (Report ID `0x04`, 64 bytes) that mirrors valid lighting packets byte for byte, so it carries no device state; the application does not read it (see [STATE-READ-RESEARCH.md](STATE-READ-RESEARCH.md)). The implementation is in `src/device.rs` and `src/protocol.rs`.
 
 ## 2. Device identification
 
@@ -196,7 +196,8 @@ Every change resends the complete report and preserves the current effect, brigh
 host                                   keyboard
   |  SET_REPORT (Report ID 0x04, 64 B)    |
   |-------------------------------------->|
-  |  (no response)                        |
+  |  input report 0x04 (mirror, ignored)  |
+  |<--------------------------------------|
 ```
 
 The application flow (`src/app.rs` and `src/device.rs`):
@@ -212,7 +213,7 @@ The application flow (`src/app.rs` and `src/device.rs`):
 
 A normal send reuses the cached candidates and does not enumerate the HID bus again. If the path is stale, the application discovers the devices once and retries the send. Permission errors are not treated as stale paths and do not enter this cycle.
 
-The graphical interface applies changes automatically with a timer of 120 ms, which gives about 8 sends per second. The color picker sends only when the mouse is released. The configuration is saved after a pause of about 450 ms without changes, or immediately after a manual apply. Notification settings are saved immediately when changed on the Notifications page.
+The graphical interface applies changes automatically with a timer of 120 ms, which gives about 8 sends per second. The color picker sends only when the mouse is released. The configuration is saved after a pause of about 450 ms without changes. If an automatic send fails, the **Try again** button in the Lighting page title row sends the final state and saves immediately. Notification settings are saved immediately when changed on the Notifications page.
 
 The `--test` command follows a shorter path: it discovers the devices, resolves the target, builds a static report and writes it directly with `write_to_candidate`. It never saves the test color.
 
@@ -258,9 +259,9 @@ Identification test: **Static**, 100%, speed level 4, purple `#8835E9`:
 
 ## 10. Limitations
 
-- The protocol is write only. There is no handshake and no way to read the current state of the keyboard.
+- The application only writes. There is no handshake and no known way to read the current state of the keyboard: the input report sent back after each output report mirrors that packet (see [STATE-READ-RESEARCH.md](STATE-READ-RESEARCH.md)).
 - The identification test sends static purple `#8835E9` at 100%, which matches the text shown in the interface.
 - The speed byte (`0x0B`) is inverted relative to the displayed level: `0x04` is level 1 and `0x00` is level 5.
 - The constants were confirmed on a Sonix controller with IDs `0C45:8501`. Other models or firmware revisions may use different offsets, report sizes or IDs.
-- Access on Linux requires udev rules for the `usb` and `hidraw` subsystems. Without permission, opening the device fails with `EACCES` or `EPERM`. The interface shows a udev hint for permission errors only.
+- Access on Linux requires udev rules for the `usb` and `hidraw` subsystems. Without permission, opening the device fails with `EACCES` or `EPERM`. On Linux, the Connection page always shows the recommended udev rule, and permission errors also show a hint with the detected device's IDs.
 - There is no support for profiles, macros or custom effects.
