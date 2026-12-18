@@ -3284,12 +3284,14 @@ fn notice_style(color: Color) -> ContainerStyle {
 mod tests {
     use super::*;
 
-    /// An app with default settings that never reads the disk or the HID bus.
+    /// An app with default settings and no devices, built like `App::new` but without
+    /// reading the disk, the HID bus, or the harness installations.
     fn offline_app() -> App {
         let config = Config::default();
         let state = config.keyboard_state();
+        let notify_settings = NotifySettings::default();
         App {
-            page: Page::Lighting,
+            page: Page::Connection,
             config,
             state,
             picker_hsv: Hsv::from_rgb(state.color),
@@ -3298,7 +3300,8 @@ mod tests {
             hex_input: state.color.to_hex(),
             hex_error: None,
             candidates: Vec::new(),
-            show_all_devices: false,
+            // No vendor-specific candidate, so every HID device is listed.
+            show_all_devices: true,
             dirty: false,
             auto_apply_paused: false,
             pending_save: false,
@@ -3309,9 +3312,13 @@ mod tests {
             manual_pid: String::new(),
             manual_iface: String::new(),
             manual_usage: String::new(),
-            notify_settings: NotifySettings::default(),
-            notify_hex_inputs: Default::default(),
+            notify_hex_inputs: [
+                notify_settings.complete_color.to_hex(),
+                notify_settings.attention_color.to_hex(),
+                notify_settings.error_color.to_hex(),
+            ],
             notify_hex_errors: [None, None, None],
+            notify_settings,
             installer: None,
             harness_detected: [false; 5],
             preview_epoch: Instant::now(),
