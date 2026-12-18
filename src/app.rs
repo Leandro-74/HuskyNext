@@ -54,6 +54,8 @@ const KEYBOARD_HEIGHT: f32 = 170.0;
 const KEYBOARD_WIDTH: f32 = KEYBOARD_HEIGHT * (KEYBOARD_UNITS_WIDE + 2.0 * CASE_MARGIN_UNITS)
     / (KEYBOARD_UNITS_HIGH + 2.0 * CASE_MARGIN_UNITS);
 const EFFECT_COLUMNS: usize = 4;
+/// Fits "Use this device" on one line with wider fonts such as DejaVu Sans.
+const USE_DEVICE_WIDTH: f32 = 124.0;
 const PICKER_SIZE: f32 = 240.0;
 const HUE_HEIGHT: f32 = 12.0;
 const HUE_GAP: f32 = 12.0;
@@ -1519,7 +1521,7 @@ impl App {
         if in_use {
             actions = actions.push(
                 container(text("In use").size(12).color(C_POSITIVE))
-                    .width(Length::Fixed(108.0))
+                    .width(Length::Fixed(USE_DEVICE_WIDTH))
                     .align_x(Alignment::Center),
             );
         } else {
@@ -1530,7 +1532,7 @@ impl App {
                         .width(Length::Fill)
                         .align_x(Alignment::Center),
                 )
-                .width(Length::Fixed(108.0))
+                .width(Length::Fixed(USE_DEVICE_WIDTH))
                 .padding([5, 10])
                 .style(primary_button)
                 .on_press(Message::UseDevice(candidate.path.clone())),
@@ -1880,7 +1882,8 @@ pub fn run() -> iced::Result {
 fn window_settings() -> window::Settings {
     let mut settings = window::Settings {
         size: Size::new(1060.0, 760.0),
-        min_size: Some(Size::new(900.0, 640.0)),
+        // Narrower windows wrap the effect labels and the preview summary.
+        min_size: Some(Size::new(1000.0, 640.0)),
         ..window::Settings::default()
     };
 
