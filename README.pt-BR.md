@@ -127,7 +127,7 @@ O aplicativo abre com quatro páginas: **Lighting**, **Connection**, **Notificat
 3. Clique em **Detect again** se a lista estiver vazia.
 4. Clique em **Test** em um dispositivo. O teclado deve ficar roxo (`#8835E9`) a 100%.
 5. Clique em **Use this device** para salvar o vendor ID, o product ID, a interface e a Usage Page.
-6. Abra a página **Lighting** e ajuste a cor, o brilho, a velocidade ou o efeito.
+6. Ajuste a cor, o brilho, a velocidade ou o efeito na página **Lighting**, que abre quando você clica em **Use this device**.
 
 A configuração fica em `~/.huskynext/config.json`. Para redefini-la, feche o aplicativo e remova esse arquivo. **Forget device** remove apenas o vínculo com o dispositivo e mantém as configurações de iluminação.
 
@@ -149,7 +149,7 @@ As opções seguem esta prioridade: `--help`, `--version`, `--list`, `--hook`, `
 
 ## Notificações de harnesses
 
-Abra a página **Notifications** e habilite um harness. O HuskyNext procura o diretório de configuração do harness (ou o executável dele no `PATH`), instala ou atualiza a integração automaticamente e registra a escolha. Desabilitar o harness remove apenas a integração do HuskyNext e preserva configurações não relacionadas do usuário. Ao iniciar, harnesses habilitados e detectados têm integrações ausentes restauradas automaticamente. Nenhum harness vem habilitado por padrão. Desligar as notificações nessa página silencia todos os alertas; um alerta com fonte de harness também exige que esse harness esteja habilitado, enquanto um `--notify` simples, sem `--from`, segue apenas o interruptor mestre.
+Abra a página **Notifications** e habilite um harness. O HuskyNext procura o diretório de configuração do harness (ou o executável dele no `PATH`), instala ou atualiza a integração automaticamente e registra a escolha. Desabilitar o harness remove apenas a integração do HuskyNext e preserva configurações não relacionadas do usuário. Ao iniciar, harnesses habilitados e detectados têm integrações ausentes restauradas automaticamente. Nenhum harness vem habilitado por padrão. Desligar **Keyboard alerts** nessa página silencia todos os alertas; um alerta com fonte de harness também exige que esse harness esteja habilitado, enquanto um `--notify` simples, sem `--from`, segue apenas o interruptor mestre.
 
 - **OpenCode**: grava `~/.config/opencode/plugins/huskynext.ts`. Ele alerta na conclusão do turno, na falha de execução, em pedido de permissão e na criação de formulário.
 - **Antigravity**: incorpora uma entrada `huskynext` em `~/.gemini/config/hooks.json`. Ele alerta em `ask_question`, em parada limpa e em término `ERROR`.
@@ -209,9 +209,9 @@ A lista de dispositivos fica em cache. Uma nova varredura ocorre apenas quando u
 
 Alterações marcam o estado como pendente. Um temporizador roda a cada 120 ms, o que dá cerca de 8 envios por segundo. O seletor de cor é a exceção: a cor é enviada ao soltar o mouse, não a cada movimento.
 
-Depois da última alteração, a configuração é salva após uma pausa de cerca de 450 ms. Um **Apply** manual envia o estado e salva o arquivo imediatamente.
+Depois da última alteração, a configuração é salva após uma pausa de cerca de 450 ms.
 
-Se um envio automático falhar, a aplicação automática pausa e a interface mostra o erro. O estado final é enviado quando o usuário clica em **Try again**. O estado de iluminação só é salvo depois de um envio bem-sucedido; as configurações de notificação são salvas imediatamente quando alteradas.
+Se um envio automático falhar, a aplicação automática pausa e a interface mostra o erro. O estado final é enviado quando o usuário clica em **Try again** na linha de título da página **Lighting**, e esse envio salva o arquivo imediatamente. O estado de iluminação só é salvo depois de um envio bem-sucedido; as configurações de notificação são salvas imediatamente quando alteradas.
 
 ### Configuração
 

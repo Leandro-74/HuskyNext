@@ -127,7 +127,7 @@ The application opens with four pages: **Lighting**, **Connection**, **Notificat
 3. Click **Detect again** if the list is empty.
 4. Click **Test** on a device. The keyboard should turn purple (`#8835E9`) at 100%.
 5. Click **Use this device** to save the vendor ID, product ID, interface and Usage Page.
-6. Open the **Lighting** page and adjust the color, brightness, speed or effect.
+6. Adjust the color, brightness, speed or effect on the **Lighting** page, which opens when you click **Use this device**.
 
 The configuration is stored in `~/.huskynext/config.json`. To reset it, close the application and remove that file. **Forget device** removes only the device link and keeps the lighting settings.
 
@@ -149,7 +149,7 @@ The options follow this priority: `--help`, `--version`, `--list`, `--hook`, `--
 
 ## Harness notifications
 
-Open the **Notifications** page and enable a harness. HuskyNext looks for the harness configuration directory (or its executable on `PATH`), installs or updates the integration automatically, and records the choice. Disabling the harness removes only the HuskyNext integration and preserves unrelated user settings. At startup, enabled harnesses that are detected have missing integrations restored automatically. No harness is enabled by default. Turning notifications off on the same page silences every alert; an alert with a harness source also requires that harness to be enabled, while a plain `--notify` without `--from` only follows the master switch.
+Open the **Notifications** page and enable a harness. HuskyNext looks for the harness configuration directory (or its executable on `PATH`), installs or updates the integration automatically, and records the choice. Disabling the harness removes only the HuskyNext integration and preserves unrelated user settings. At startup, enabled harnesses that are detected have missing integrations restored automatically. No harness is enabled by default. Turning **Keyboard alerts** off on the same page silences every alert; an alert with a harness source also requires that harness to be enabled, while a plain `--notify` without `--from` only follows the master switch.
 
 - **OpenCode**: writes `~/.config/opencode/plugins/huskynext.ts`. It alerts on turn completion, execution failure, permission asked, and form created events.
 - **Antigravity**: merges a `huskynext` entry into `~/.gemini/config/hooks.json`. It alerts on `ask_question`, on a clean stop, and on `ERROR` termination.
@@ -209,9 +209,9 @@ The device list is cached. A new scan runs only when a path becomes stale, when 
 
 Changes mark the state as dirty. A timer runs every 120 ms, which gives about 8 sends per second. The color picker is the exception: its color is sent when the mouse is released, not on every movement.
 
-After the last change, the configuration is saved after a pause of about 450 ms. A manual **Apply** sends the state and saves the file immediately.
+After the last change, the configuration is saved after a pause of about 450 ms.
 
-If an automatic send fails, the automatic apply pauses and the interface shows the error. The final state is sent when the user clicks **Try again**. The lighting state is saved only after a successful send; notification settings are saved immediately when they change.
+If an automatic send fails, the automatic apply pauses and the interface shows the error. The final state is sent when the user clicks **Try again** in the Lighting page title row, and that send saves the file immediately. The lighting state is saved only after a successful send; notification settings are saved immediately when they change.
 
 ### Configuration
 
