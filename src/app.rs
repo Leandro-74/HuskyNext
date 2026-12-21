@@ -990,11 +990,13 @@ impl App {
                 }
                 self.page = page;
             }
-            Message::EffectSelected(effect) => {
-                self.state.effect = effect;
-                self.mark_dirty();
-            }
             // Clicking the selected segment again must not resend or save.
+            Message::EffectSelected(effect) => {
+                if effect != self.state.effect {
+                    self.state.effect = effect;
+                    self.mark_dirty();
+                }
+            }
             Message::BrightnessChanged(brightness) => {
                 let brightness = brightness.min(MAX_BRIGHTNESS);
                 if brightness != self.state.brightness {
@@ -3576,6 +3578,44 @@ mod tests {
         app.update(Message::SpeedChanged(MIN_SPEED));
         assert!(app.dirty);
         assert_eq!(app.state.speed, MIN_SPEED);
+    }
+
+    #[test]
+    fn reselecting_the_current_effect_does_not_resend() {
+        let mut app = offline_app();
+        let effect = app.state.effect;
+
+        app.update(Message::EffectSelected(effect));
+
+        assert!(!app.dirty);
+        assert_eq!(app.state.effect, effect);
+    }
+
+    #[test]
+    fn reselecting_the_current_effect_keeps_auto_apply_paused() {
+        let mut app = offline_app();
+        app.auto_apply_paused = true;
+        let effect = app.state.effect;
+
+        app.update(Message::EffectSelected(effect));
+
+        assert!(app.auto_apply_paused);
+        assert!(!app.dirty);
+    }
+
+    #[test]
+    fn selecting_a_different_effect_marks_dirty() {
+        let mut app = offline_app();
+        let other = if app.state.effect == Effect::Static {
+            Effect::Breathing
+        } else {
+            Effect::Static
+        };
+
+        app.update(Message::EffectSelected(other));
+
+        assert!(app.dirty);
+        assert_eq!(app.state.effect, other);
     }
 
     #[test]
