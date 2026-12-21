@@ -455,8 +455,24 @@ impl App {
     }
 
     /// Called only after a successful `config.save()`.
+    ///
+    /// When the saved effect leaves Static while alerts are on, alerts are turned off
+    /// and the change is persisted through the pending save, never a nested save.
     fn record_saved_effect(&mut self) {
+        let previous = self.last_saved_effect;
         self.last_saved_effect = self.config.keyboard_state().effect;
+
+        if previous == Effect::Static
+            && self.last_saved_effect != Effect::Static
+            && self.notify_settings.enabled
+        {
+            self.notify_settings.enabled = false;
+            self.config.set_notify_settings(self.notify_settings);
+            self.pending_save = true;
+            if self.save_ready_at.is_none() {
+                self.save_ready_at = Some(Instant::now() + SAVE_DELAY);
+            }
+        }
     }
 
     /// Rejects turning alerts or a harness on unless the saved effect is Static.
@@ -3451,6 +3467,95 @@ mod tests {
 
         app.record_saved_effect();
         assert_eq!(app.last_saved_effect, Effect::Rainbow);
+    }
+
+    // `record_saved_effect` does no IO, so these cases never touch the real configuration.
+
+    /// Sets the last saved effect, the configuration effect, and the alerts master
+    /// setting explicitly, with no save pending.
+    fn app_with_saved_transition(previous: Effect, next: Effect, enabled: bool) -> App {
+        let mut app = offline_app();
+        app.last_saved_effect = previous;
+        let mut state = app.config.keyboard_state();
+        state.effect = next;
+        app.config.set_state(state);
+        app.notify_settings.enabled = enabled;
+        app.config.set_notify_settings(app.notify_settings);
+        app.pending_save = false;
+        app.save_ready_at = None;
+        app
+    }
+
+    #[test]
+    fn leaving_static_turns_alerts_off_through_pending_save() {
+        let mut app = app_with_saved_transition(Effect::Static, Effect::Rainbow, true);
+
+        app.record_saved_effect();
+
+        assert_eq!(app.last_saved_effect, Effect::Rainbow);
+        assert!(!app.notify_settings.enabled);
+        assert!(!app.config.notify_settings().enabled);
+        assert!(app.pending_save);
+        assert!(app.save_ready_at.is_some());
+    }
+
+    #[test]
+    fn leaving_static_keeps_an_earlier_save_deadline() {
+        let mut app = app_with_saved_transition(Effect::Static, Effect::Rainbow, true);
+        let deadline = Instant::now();
+        app.save_ready_at = Some(deadline);
+
+        app.record_saved_effect();
+
+        assert!(app.pending_save);
+        assert_eq!(app.save_ready_at, Some(deadline));
+    }
+
+    #[test]
+    fn staying_static_keeps_alerts_on() {
+        let mut app = app_with_saved_transition(Effect::Static, Effect::Static, true);
+
+        app.record_saved_effect();
+
+        assert!(app.notify_settings.enabled);
+        assert!(app.config.notify_settings().enabled);
+        assert!(!app.pending_save);
+        assert!(app.save_ready_at.is_none());
+    }
+
+    #[test]
+    fn changing_between_non_static_effects_keeps_alerts_on() {
+        let mut app = app_with_saved_transition(Effect::Rainbow, Effect::Wave, true);
+
+        app.record_saved_effect();
+
+        assert_eq!(app.last_saved_effect, Effect::Wave);
+        assert!(app.notify_settings.enabled);
+        assert!(app.config.notify_settings().enabled);
+        assert!(!app.pending_save);
+    }
+
+    #[test]
+    fn leaving_static_with_alerts_off_keeps_them_off() {
+        let mut app = app_with_saved_transition(Effect::Static, Effect::Rainbow, false);
+
+        app.record_saved_effect();
+
+        assert!(!app.notify_settings.enabled);
+        assert!(!app.config.notify_settings().enabled);
+        assert!(!app.pending_save);
+    }
+
+    #[test]
+    fn returning_to_static_does_not_turn_alerts_on() {
+        let mut app = app_with_saved_transition(Effect::Rainbow, Effect::Static, false);
+
+        app.record_saved_effect();
+
+        assert_eq!(app.last_saved_effect, Effect::Static);
+        assert!(!app.notify_settings.enabled);
+        assert!(!app.config.notify_settings().enabled);
+        assert!(!app.pending_save);
     }
 
     #[test]
