@@ -206,6 +206,8 @@ pub struct App {
     manual_iface: String,
     manual_usage: String,
     notify_settings: NotifySettings,
+    /// Effect from the last successful configuration write; alert playback reads the file.
+    last_saved_effect: Effect,
     notify_hex_inputs: [String; 3],
     notify_hex_errors: [Option<String>; 3],
     installer: Option<Installer>,
@@ -353,6 +355,7 @@ impl App {
             ],
             notify_hex_errors: [None, None, None],
             notify_settings,
+            last_saved_effect: state.effect,
             installer,
             harness_detected,
             preview_epoch: Instant::now(),
@@ -439,13 +442,34 @@ impl App {
         let previous = self.config.notify_settings();
         self.config.set_notify_settings(self.notify_settings);
         match self.config.save() {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                self.record_saved_effect();
+                Ok(())
+            }
             Err(error) => {
                 self.config.set_notify_settings(previous);
                 self.notify_settings = previous;
                 Err(error.to_string())
             }
         }
+    }
+
+    /// Called only after a successful `config.save()`.
+    fn record_saved_effect(&mut self) {
+        self.last_saved_effect = self.config.keyboard_state().effect;
+    }
+
+    /// Rejects turning alerts or a harness on unless the saved effect is Static.
+    /// Turning them off is never rejected. Returns `true` when the request was rejected.
+    fn reject_alert_activation(&mut self, enabled: bool) -> bool {
+        if !enabled || self.last_saved_effect == Effect::Static {
+            return false;
+        }
+        self.notice = Some(Notice::warning("Alerts not turned on").with_detail(format!(
+            "Alerts can only be turned on while the effect is Static. The current effect is {}.",
+            self.last_saved_effect.label()
+        )));
+        true
     }
 
     fn save_notify_settings(&mut self) {
@@ -655,6 +679,9 @@ impl App {
                     self.pending_save = false;
                     self.save_ready_at = None;
                     let save_error = self.config.save().err();
+                    if save_error.is_none() {
+                        self.record_saved_effect();
+                    }
                     self.notice = Some(match save_error {
                         Some(error) => Notice::warning("Lighting sent, but not saved")
                             .with_detail(format!(
@@ -728,12 +755,13 @@ impl App {
         self.pending_save = false;
         self.save_ready_at = None;
 
-        if let Err(error) = self.config.save() {
-            self.notice = Some(
-                Notice::warning("Configuration not saved").with_detail(format!(
-                    "The lighting was applied, but the file could not be written: {error}"
-                )),
-            );
+        match self.config.save() {
+            Ok(()) => self.record_saved_effect(),
+            Err(error) => {
+                self.notice = Some(Notice::warning("Configuration not saved").with_detail(
+                    format!("The lighting was applied, but the file could not be written: {error}"),
+                ));
+            }
         }
     }
 
@@ -858,6 +886,9 @@ impl App {
                 self.page = Page::Lighting;
 
                 let save_error = self.config.save().err();
+                if save_error.is_none() {
+                    self.record_saved_effect();
+                }
                 self.notice = Some(match save_error {
                     Some(error) => Notice::warning("Device connected, but not saved")
                         .with_detail(format!(
@@ -884,6 +915,7 @@ impl App {
 
         match self.config.save() {
             Ok(()) => {
+                self.record_saved_effect();
                 self.page = Page::Connection;
                 self.notice =
                     Some(Notice::info("Device forgotten").with_detail(
@@ -1018,10 +1050,16 @@ impl App {
                 ));
             }
             Message::NotifyEnabledChanged(enabled) => {
+                if self.reject_alert_activation(enabled) {
+                    return;
+                }
                 self.notify_settings.enabled = enabled;
                 self.save_notify_settings();
             }
             Message::HarnessToggled(harness, enabled) => {
+                if self.reject_alert_activation(enabled) {
+                    return;
+                }
                 self.set_harness_enabled(harness, enabled);
             }
             Message::NotifyHexChanged(kind, value) => {
@@ -1627,7 +1665,7 @@ impl App {
         }
 
         let notifications_enabled = self.notify_settings.enabled;
-        let saved_effect = self.config.keyboard_state().effect;
+        let saved_effect = self.last_saved_effect;
 
         let mut master = column![
             row![
@@ -3319,12 +3357,100 @@ mod tests {
             ],
             notify_hex_errors: [None, None, None],
             notify_settings,
+            last_saved_effect: state.effect,
             installer: None,
             harness_detected: [false; 5],
             preview_epoch: Instant::now(),
             preview_time: 0.0,
             logo: ImageHandle::from_bytes(&include_bytes!("../assets/logo.png")[..]),
         }
+    }
+
+    // Accepted toggles would write the real configuration file, so those cases exercise
+    // the gate directly; rejected toggles go through `update` because they do no IO.
+
+    #[test]
+    fn alerts_master_on_is_rejected_when_saved_effect_is_not_static() {
+        let mut app = offline_app();
+        app.notify_settings.enabled = false;
+        app.config.set_notify_settings(app.notify_settings);
+        app.last_saved_effect = Effect::Rainbow;
+
+        app.update(Message::NotifyEnabledChanged(true));
+
+        assert!(!app.notify_settings.enabled);
+        assert!(!app.config.notify_settings().enabled);
+        let notice = app.notice.as_ref().expect("rejection shows a notice");
+        assert_eq!(notice.title, "Alerts not turned on");
+    }
+
+    #[test]
+    fn alerts_master_on_is_allowed_when_saved_effect_is_static() {
+        let mut app = offline_app();
+        app.last_saved_effect = Effect::Static;
+
+        assert!(!app.reject_alert_activation(true));
+        assert!(app.notice.is_none());
+    }
+
+    #[test]
+    fn alerts_master_off_is_allowed_when_saved_effect_is_not_static() {
+        let mut app = offline_app();
+        app.notify_settings.enabled = true;
+        app.last_saved_effect = Effect::Rainbow;
+
+        assert!(!app.reject_alert_activation(false));
+        assert!(app.notice.is_none());
+        assert!(app.notify_settings.enabled);
+    }
+
+    #[test]
+    fn harness_on_is_rejected_when_saved_effect_is_not_static() {
+        let mut app = offline_app();
+        app.last_saved_effect = Effect::Rainbow;
+
+        for harness in Harness::ALL {
+            app.notice = None;
+            app.update(Message::HarnessToggled(harness, true));
+
+            assert!(!app.notify_settings.harness_enabled(harness));
+            assert!(!app.config.notify_settings().harness_enabled(harness));
+            let notice = app.notice.as_ref().expect("rejection shows a notice");
+            assert_eq!(notice.title, "Alerts not turned on");
+        }
+    }
+
+    #[test]
+    fn alert_gate_uses_last_saved_effect_not_pending_state() {
+        let mut app = offline_app();
+        app.notify_settings.enabled = false;
+        app.config.set_notify_settings(app.notify_settings);
+        let mut pending = app.config.keyboard_state();
+
+        // An unsaved non-Static change does not block activation.
+        app.last_saved_effect = Effect::Static;
+        pending.effect = Effect::Rainbow;
+        app.config.set_state(pending);
+        assert!(!app.reject_alert_activation(true));
+
+        // An unsaved Static change does not allow activation.
+        app.last_saved_effect = Effect::Rainbow;
+        pending.effect = Effect::Static;
+        app.config.set_state(pending);
+        app.update(Message::NotifyEnabledChanged(true));
+        assert!(!app.notify_settings.enabled);
+    }
+
+    #[test]
+    fn record_saved_effect_reads_the_config_state() {
+        let mut app = offline_app();
+        let mut state = app.config.keyboard_state();
+        state.effect = Effect::Rainbow;
+        app.config.set_state(state);
+        assert_ne!(app.last_saved_effect, Effect::Rainbow);
+
+        app.record_saved_effect();
+        assert_eq!(app.last_saved_effect, Effect::Rainbow);
     }
 
     #[test]
