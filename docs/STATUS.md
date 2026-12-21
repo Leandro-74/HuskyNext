@@ -23,6 +23,7 @@ Living state of the project. Rewritten at the end of each session; not an append
 
 | System | Commit | Checks run | Result |
 | --- | --- | --- | --- |
+| Linux + Windows (CI, `workflow_dispatch` on `beta`, run 50718217692) | `5a56572` | Same four checks on Linux and Windows, Rust 1.88.0 and stable | Pass |
 | Linux + Windows (CI, `workflow_dispatch` on `beta`, run 50715735885) | `0dd5a06` | Same four checks on Linux and Windows, Rust 1.88.0 and stable | Pass |
 | Linux + Windows (CI, `workflow_dispatch` on `beta`, run 50707447124) | `3f5be9e` | Same four checks on Linux and Windows, Rust 1.88.0 and stable | Pass |
 | Linux + Windows (CI, push on `main`, run 50318623187) | `830250f` (merge) | `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all-targets`, `cargo build --release` on Linux and Windows, Rust 1.88.0 and stable | Pass |
