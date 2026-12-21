@@ -6,10 +6,12 @@ writing it? The physical buttons on the keyboard change that state without
 the program knowing, so the saved configuration can silently diverge from
 the real device state.
 
-Status: **partially investigated** — software-side probes ran on
-2026-12-16 with the real keyboard on Arch Linux (see Results). The
-physical-button phase is still pending; it will run when the user is
-at the keyboard again.
+Status: **investigated — no readable state found.** Software-side
+probes ran on 2026-12-16 and the physical-button phase plus
+post-change solicitation probes ran on 2026-12-20, both with the
+real keyboard on Arch Linux (see Results). The firmware does not
+expose the current lighting state through any tested path; the
+protocol remains write-only as a tested fact.
 
 ## What is known today
 
@@ -27,7 +29,11 @@ at the keyboard again.
   `GET_REPORT` for input reports is stalled by the device, and the
   lighting interface's input report mirrors the last output report.
 - Unsolicited input reports after pressing the physical lighting
-  buttons have not been tested yet; that phase is pending.
+  buttons were tested on 2026-12-20: across three passive listening
+  phases (effect groups, then color/brightness/speed) with visible
+  lighting changes, the vendor interface received no reports at all;
+  only ordinary boot-keyboard input appeared on the boot interface.
+  See Results.
 
 ## Hypotheses to test
 
@@ -36,9 +42,10 @@ at the keyboard again.
    Tested negative on Linux (see Results).
 2. **Unsolicited input reports**: pressing the physical effect/color
    buttons emits input reports on some collection that encode the new
-   state. After output reports the device does emit input reports, but
-   they mirror the sent packet; after physical button presses this is
-   still untested.
+   state. Tested negative on 2026-12-20: physical changes with
+   visible lighting effects produced no reports on the vendor
+   interface; at most they surfaced as ordinary keyboard input on
+   the boot interface (see Results).
 3. **Official software reads**: the vendor application polls or reads
    state before writing (visible as read transfers in a USB capture).
    Not tested.
@@ -165,7 +172,10 @@ reply:                04 00 00 00 00 00 00 ff 00 …
 companion (most writes): 03 01 04
 ```
 
-**Not tested yet**
+**Not tested yet (as of 2026-12-16)**
+
+The first two items were completed on 2026-12-20; see the next
+subsection.
 
 - Passive listening while pressing the physical lighting buttons
   (do spontaneous reports encode the state?) — pending; the user was
@@ -179,19 +189,94 @@ companion (most writes): 03 01 04
   lighting — not recorded; the echo evidence above does not depend
   on it.
 
-**Interim conclusion**
+### 2026-12-20 — Arch Linux (kernel 7.3.6-arch1-1), real keyboard
 
-Feature reads and control input reads are tested negatives on Linux.
-The solicited input reply to a lighting write mirrors the host's own
-packet (proven with `0xEE` fields), so it cannot reveal changes made
-via the physical buttons. Whether physical changes emit spontaneous
-reports encoding the state is the one hypothesis still open. Per the
-decision criteria, issue #14 stays open until that phase runs; if it
-finds nothing, the tested write-only limitation replaces the current
-wording in [PROTOCOL.md](PROTOCOL.md) (noting the mirror echo) and
-the issue closes.
+Physical-button passive listening, then post-change solicitation
+probes. A throwaway Python listener opened both hidraw nodes
+read-only and sent no packets during the passive phases; a
+throwaway hidapi probe ran the solicitation phase. The user was at
+the keyboard and confirmed that the lighting visibly changed on
+each physical sequence. The saved lighting state was restored at
+the end (`huskynext --notify complete`, exit 0), and the user
+visually confirmed the keyboard was back to the previous saved
+Static state.
+
+**Passive listening — vendor interface silent**
+
+Three labelled phases, with the listener running before each:
+
+- Phase 1 (effect): Fn+F7 pressed 4 times. 22 reports, all on
+  `hidraw0` (boot keyboard), **0 on `hidraw1`** (vendor). Only two
+  of the four presses appeared as host-visible boot-keyboard Alt
+  shortcuts (`Alt+X` at 21:26:35 -03:00, `Alt+C` at 21:26:37); the
+  remaining presses produced no captured report on either node.
+  The rest of the decoded stream was the user typing "pronto",
+  confirming the listener and the normal input path were working.
+- Phase 2 (other effect groups): Fn+F7 once (inadvertent extra),
+  then Fn+F8–Fn+F12 once each. 198 reports, all on `hidraw0`,
+  **0 on `hidraw1`**. The decoded `hidraw0` stream is entirely the
+  user's typed explanation (including backspace corrections), with
+  no F-key or Alt events attributable to the Fn+F presses: those
+  presses produced no captured host reports on either node.
+- Phase 3 (color/brightness/speed): the user ran the instructed
+  physical sequence (color twice, brightness up/down, speed
+  up/down) and reported completion; the exact button combinations
+  were not recorded. 326 reports, all on `hidraw0`, **0 on
+  `hidraw1`**; the decoded events are typed text plus four
+  Alt-shortcut groups (`Alt+2`, `Alt+4`, `Alt+3`, `Alt+r`) on
+  `hidraw0`.
+
+Across all three phases, no spontaneous report arrived on the
+vendor interface (Report ID `0x03`, `0x04`, or any other) in
+response to physical changes. Physical changes at most surfaced
+as ordinary keyboard input on the boot interface, and sometimes
+produced no host-visible report at all.
+
+**Post-change solicitation probes — identical to the baseline**
+
+Run with the physical state still altered, before restoring the
+saved state:
+
+- Feature reports: `hidraw1` `GET_FEATURE_REPORT` for IDs
+  `0x00`–`0x07` all failed with `EPIPE` ("Broken pipe");
+  `hidraw0` succeeded with 0 bytes for every ID. Identical before
+  and after the packets below.
+- Zero packet (`0x04` plus 63 zero bytes, sent twice): each reply
+  was byte-identical to the 2026-12-16 baseline,
+  `04 00 00 00 00 00 00 FF 00 …` (64 bytes).
+- `0xEE` packet (normal header, effect/brightness/speed/RGB all
+  `0xEE`): the reply mirrored the sent packet byte for byte
+  (`04 a1 01 06 38 00 00 55 00 ee ee ee 00 00 ee ee ee 00 …`),
+  followed by the constant companion report `03 01 04` — again
+  exactly the baseline.
+
+No payload changed deterministically with the physically set
+effect, brightness, speed, or color, so the decision criteria for
+readable state are not met on any tested path.
+
+**Conclusion**
+
+Feature reads and control input reads are tested negatives on
+Linux, before and after physical changes. Solicited input replies
+mirror the host's own packet (proven with `0xEE` fields in both
+sessions), so they cannot reveal physical-button changes.
+Physical-button changes emit no spontaneous reports on the vendor
+interface. The firmware therefore does not expose the current
+lighting state through any tested path, and the write-only
+limitation stands as tested fact, including the mirror echo
+noted in [PROTOCOL.md](PROTOCOL.md). After a physical change, the
+saved configuration remains the only known state — not because
+the device state is unknown-but-readable, but because nothing
+tested can read it back. Issue #14 closes on this conclusion. The
+official-software USB-capture hypothesis remains untested (no
+official software on this machine) and does not affect the
+application read paths tested here.
 
 ## If reading turns out to be possible (design sketch)
+
+Not applicable on current firmware per the conclusion above;
+retained only as a reference should a future firmware revision
+expose readable state.
 
 - A diagnostic `huskynext --read` command that prints the parsed state.
 - An on-demand "Read from keyboard" action in the GUI — never continuous

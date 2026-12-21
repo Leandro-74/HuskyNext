@@ -16,7 +16,7 @@ Technical description of the USB HID protocol used by HuskyNext to control the l
 | Byte order | Little-endian |
 | State | Every report carries the complete state (effect + brightness + speed + RGB) |
 
-The application talks to the device through `hidapi` with `write` only. The keyboard answers each output report with an input report (Report ID `0x04`, 64 bytes) that mirrors valid lighting packets byte for byte, so it carries no device state; the application does not read it (see [STATE-READ-RESEARCH.md](STATE-READ-RESEARCH.md)). The implementation is in `src/device.rs` and `src/protocol.rs`.
+The application talks to the device through `hidapi` with `write` only. The keyboard answers each output report with an input report (Report ID `0x04`, 64 bytes) that mirrors valid lighting packets byte for byte, so it carries no device state; the application does not read it (see [STATE-READ-RESEARCH.md](STATE-READ-RESEARCH.md)). This is tested, including after changing the lighting with the physical buttons: feature reports return no data and physical changes emit no reports on the vendor interface (2026-12-20, see the research document). The implementation is in `src/device.rs` and `src/protocol.rs`.
 
 ## 2. Device identification
 
@@ -259,7 +259,7 @@ Identification test: **Static**, 100%, speed level 4, purple `#8835E9`:
 
 ## 10. Limitations
 
-- The application only writes. There is no handshake and no known way to read the current state of the keyboard: the input report sent back after each output report mirrors that packet (see [STATE-READ-RESEARCH.md](STATE-READ-RESEARCH.md)).
+- The application only writes. There is no handshake and no way to read the current state of the keyboard: this was tested on Linux with the real hardware, including changes made via the physical lighting buttons (2026-12-20) — feature reports return no data, the input report sent back after each output report mirrors that packet byte for byte, and physical changes emit no reports on the vendor interface (see [STATE-READ-RESEARCH.md](STATE-READ-RESEARCH.md)). After a physical change, the saved configuration is therefore the only known state and may silently diverge from the device.
 - The identification test sends static purple `#8835E9` at 100%, which matches the text shown in the interface.
 - The speed byte (`0x0B`) is inverted relative to the displayed level: `0x04` is level 1 and `0x00` is level 5.
 - The constants were confirmed on a Sonix controller with IDs `0C45:8501`. Other models or firmware revisions may use different offsets, report sizes or IDs.
