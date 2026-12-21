@@ -6,8 +6,8 @@ pub const COMPLETE_COLOR: Rgb = Rgb::new(0x00, 0xFF, 0x00);
 pub const ATTENTION_COLOR: Rgb = Rgb::new(0xFF, 0xFF, 0x00);
 pub const ERROR_COLOR: Rgb = Rgb::new(0xFF, 0x00, 0x00);
 
-const FLASH_ON: Duration = Duration::from_millis(80);
-const FLASH_GAP: Duration = Duration::from_millis(60);
+const FLASH_ON: Duration = Duration::from_millis(150);
+const FLASH_GAP: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlertKind {
@@ -355,9 +355,9 @@ mod tests {
             assert_eq!(pattern[2].state, flash);
             assert_eq!(pattern[3].state, base);
             assert_eq!(pattern[3].hold, Duration::ZERO);
-            assert_eq!(pattern[0].hold, Duration::from_millis(80));
-            assert_eq!(pattern[1].hold, Duration::from_millis(60));
-            assert_eq!(pattern[2].hold, Duration::from_millis(80));
+            assert_eq!(pattern[0].hold, Duration::from_millis(150));
+            assert_eq!(pattern[1].hold, Duration::from_millis(100));
+            assert_eq!(pattern[2].hold, Duration::from_millis(150));
             assert!(
                 pattern
                     .iter()

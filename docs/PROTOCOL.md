@@ -217,7 +217,7 @@ The graphical interface applies changes automatically with a timer of 120 ms, wh
 
 The `--test` command follows a shorter path: it discovers the devices, resolves the target, builds a static report and writes it directly with `write_to_candidate`. It never saves the test color.
 
-The `--notify` and `--hook` alert paths use the same saved-device selection. When the saved effect is Static, they send four reports — alert color, saved state, alert color, saved state — holding 80 ms on the alert color and 60 ms on the saved color, and changing only the RGB bytes (effect, brightness, and speed are preserved); the last report restores the saved state byte for byte. On any other effect the alert is ignored and nothing is sent. If a write fails mid-pattern, one restore attempt of the saved state follows before the command reports failure.
+The `--notify` and `--hook` alert paths use the same saved-device selection. When the saved effect is Static, they send four reports — alert color, saved state, alert color, saved state — holding 150 ms on the alert color and 100 ms on the saved color, and changing only the RGB bytes (effect, brightness, and speed are preserved); the last report restores the saved state byte for byte. On any other effect the alert is ignored and nothing is sent. If a write fails mid-pattern, one restore attempt of the saved state follows before the command reports failure.
 
 ## 9. Report examples
 
